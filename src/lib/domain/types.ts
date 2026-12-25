@@ -108,6 +108,8 @@ export const EvidenceImageRefSchema = z.object({
   file_name: z.string().min(1),
   mime_type: z.enum(["image/png", "image/jpeg", "image/webp"]),
   url: z.string().min(1),
+  actual_weight_gram: z.number().int().positive().optional(),
+  confidence: z.number().min(0).max(1).optional(),
 });
 export type EvidenceImageRef = z.infer<typeof EvidenceImageRefSchema>;
 

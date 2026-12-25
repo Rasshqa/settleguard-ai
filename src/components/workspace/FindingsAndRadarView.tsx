@@ -17,6 +17,7 @@ import {
   type DeterministicSummary,
   type FindingType,
 } from "@/lib/domain/types";
+import { PMK37_THRESHOLD_IDR } from "@/lib/rules/audit-rules";
 
 export interface FindingsAndRadarViewProps {
   summary: DeterministicSummary;
@@ -25,7 +26,6 @@ export interface FindingsAndRadarViewProps {
   hideSummaryAndRadar?: boolean;
 }
 
-const PMK37_THRESHOLD_IDR = 500_000_000;
 const RADAR_MAX_SCALE_IDR = 600_000_000;
 
 type FilterOption = "ALL" | FindingType;

@@ -359,8 +359,14 @@ async function inferSchemaWithGemini(
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const response = await structuredModel.invoke(prompt);
-      const validated = validateAgainstRawHeaders(response, headers);
+      const rawResponse = await structuredModel.invoke(prompt);
+      const parsed = SchemaMappingZod.safeParse(rawResponse);
+      if (!parsed.success) {
+        throw new Error(
+          `Gemini returned invalid schema mapping: ${parsed.error.message}`
+        );
+      }
+      const validated = validateAgainstRawHeaders(parsed.data, headers);
       if (Object.keys(validated).length === 0) {
         throw new Error("Gemini returned empty validated schema mapping");
       }
@@ -417,6 +423,52 @@ export async function lookupOrInferSchema(
 
   if (cached.rowCount && cached.rowCount > 0) {
     const row = cached.rows[0];
+    if (row.created_by === "deterministic_fallback") {
+      if (process.env.GEMINI_API_KEY?.trim()) {
+        try {
+          const upgraded = await inferSchemaWithGemini(
+            cleanedHeaders,
+            marketplace
+          );
+          const deterministic = inferSchemaMappingDeterministic(cleanedHeaders);
+          const usedValues = new Set(
+            Object.values(upgraded).map((v) => v.toLowerCase())
+          );
+          for (const [field, rawHeader] of Object.entries(deterministic)) {
+            if (!upgraded[field] && !usedValues.has(rawHeader.toLowerCase())) {
+              upgraded[field] = rawHeader;
+              usedValues.add(rawHeader.toLowerCase());
+            }
+          }
+          await pool.query(
+            `UPDATE schema_mappings
+             SET canonical_mapping = $2::jsonb, created_by = 'ai_agent'
+             WHERE header_hash = $1`,
+            [headerHash, JSON.stringify(upgraded)]
+          );
+          return {
+            mapping: upgraded,
+            headerHash,
+            cacheHit: false,
+            source: "gemini_ai",
+            fallbackUsed: false,
+          };
+        } catch (error) {
+          console.warn(
+            "[schema-normalizer] Gemini upgrade retry failed, keeping deterministic fallback:",
+            error instanceof Error ? error.message : String(error)
+          );
+        }
+      }
+      return {
+        mapping: toStringRecord(row.canonical_mapping),
+        headerHash,
+        cacheHit: true,
+        source: "deterministic_fallback",
+        fallbackUsed: true,
+      };
+    }
+
     const source: SchemaLookupSource =
       row.created_by === "system_seed" ? "system_seed" : "cache";
     return {
@@ -462,7 +514,7 @@ export async function lookupOrInferSchema(
       headerHash,
       JSON.stringify(normalizedList),
       JSON.stringify(mapping),
-      "ai_agent",
+      fallbackUsed ? "deterministic_fallback" : "ai_agent",
     ]
   );
 
@@ -505,7 +557,7 @@ export function normalizeRowsToTransactions(
   const evidenceByTracking = new Map<string, string>();
   for (const img of evidenceImages) {
     if (img.tracking_number && img.url) {
-      evidenceByTracking.set(img.tracking_number.trim(), img.url);
+      evidenceByTracking.set(img.tracking_number.trim().toUpperCase(), img.url);
     }
   }
 
@@ -580,7 +632,7 @@ export function normalizeRowsToTransactions(
       destination_city: String(read("destination_city") ?? "").trim() || null,
       billed_weight_gram,
       evidence_image_url: tracking_number
-        ? evidenceByTracking.get(tracking_number) ?? null
+        ? evidenceByTracking.get(tracking_number.toUpperCase()) ?? null
         : null,
     };
   });

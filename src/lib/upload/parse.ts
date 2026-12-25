@@ -283,7 +283,9 @@ export function mapCanonicalRowToTransaction(
     destination_city: String(get("destination_city") ?? "").trim() || null,
     billed_weight_gram,
     evidence_image_url: tracking_number
-      ? evidenceByTracking.get(tracking_number) ?? null
+      ? evidenceByTracking.get(tracking_number) ??
+        evidenceByTracking.get(tracking_number.toUpperCase()) ??
+        null
       : null,
   };
 }

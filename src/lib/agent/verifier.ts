@@ -56,21 +56,53 @@ export interface VerificationLoopResult {
 
 /**
  * Extracts ONLY explicit Indonesian Rupiah currency literals from narrative prose.
- * Handles dot thousand separators, optional whitespace after "Rp", and optional
- * ",00" / ",-" cents suffixes stripped to integer Rupiah.
+ * Handles optional dot after "Rp", dot or comma thousand separators, optional
+ * whitespace after "Rp", optional ",00" / ",-" / ".00" decimal suffixes stripped
+ * to integer Rupiah, and Indonesian scale suffixes (ribu, juta, miliar/milyar).
  * Ignores regulation numbers (Permen UMKM 3/2026, PMK 37/2025), percentages (50%, 0,5%),
  * years (2026), weights (1200g), and plain order counts.
  */
 export function extractCurrencyLiteralsIdr(narrative: string): number[] {
   if (!narrative) return [];
-  const regex = /\bRp\s?(\d[\d.]*\d|\d)(?:,(?:\d{1,2}|-))?(?!\d)/gi;
+  const regex =
+    /\bRp\.?\s?(\d{1,3}(?:[.,]\d{3})+|\d+)(?:([.,])(\d{1,2}|-))?(?!\d)(?:\s*(ribu|juta|miliar|milyar)\b)?/gi;
   const results: number[] = [];
+
+  const scaleMultiplier = (suffix?: string): number => {
+    if (!suffix) return 1;
+    switch (suffix.toLowerCase()) {
+      case "ribu":
+        return 1_000;
+      case "juta":
+        return 1_000_000;
+      case "miliar":
+      case "milyar":
+        return 1_000_000_000;
+      default:
+        return 1;
+    }
+  };
 
   for (const match of narrative.matchAll(regex)) {
     const rawInt = match[1];
+    const fracPart = match[3];
+    const suffix = match[4];
     if (!rawInt) continue;
-    const digitsOnly = rawInt.replace(/\./g, "");
-    const value = Number.parseInt(digitsOnly, 10);
+
+    const digitsOnly = rawInt.replace(/[.,]/g, "");
+    const baseValue = Number.parseInt(digitsOnly, 10);
+    if (!Number.isSafeInteger(baseValue) || baseValue < 0) continue;
+
+    const multiplier = scaleMultiplier(suffix);
+    let value = baseValue * multiplier;
+    if (fracPart && fracPart !== "-" && multiplier > 1) {
+      const denom = 10 ** fracPart.length;
+      const fracNum = Number.parseInt(fracPart, 10);
+      if (Number.isSafeInteger(fracNum) && fracNum >= 0) {
+        value += Math.floor((fracNum * multiplier) / denom);
+      }
+    }
+
     if (Number.isSafeInteger(value) && value >= 0) {
       results.push(value);
     }

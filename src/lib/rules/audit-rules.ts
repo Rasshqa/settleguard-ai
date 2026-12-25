@@ -28,6 +28,18 @@ export const SHIPPING_FORENSICS_REF = "Bukti Timbang Resi & Tarif Kurir";
 export const PMK37_REF = "PMK 37/2025";
 export const MARGIN_EROSION_REF = "Target Margin UMKM (Lantai 15%)";
 
+/**
+ * Formats the regulation reference label for a given target margin floor (in bps).
+ */
+export function formatMarginErosionRef(targetMarginBps: number): string {
+  const safeBps = Math.max(0, Math.trunc(targetMarginBps));
+  const whole = Math.floor(safeBps / 100);
+  const frac = safeBps % 100;
+  const pctLabel =
+    frac === 0 ? `${whole}%` : `${whole},${frac.toString().padStart(2, "0")}%`;
+  return `Target Margin UMKM (Lantai ${pctLabel})`;
+}
+
 export interface ShippingComparisonInput {
   tracking_number?: string | null;
   transaction_id?: string | null;
@@ -455,7 +467,7 @@ export function runDeterministicAudit(
         expected_amount_idr: recommendedPriceIdr,
         actual_amount_idr: currentUnitPrice,
         discrepancy_idr: Math.max(0, recommendedPriceIdr - currentUnitPrice),
-        regulation_ref: MARGIN_EROSION_REF,
+        regulation_ref: formatMarginErosionRef(targetMarginBps),
         confidence_score: acc.cogs_estimated ? 0.85 : 1.0,
         details: {
           sku_code: acc.sku_code,

@@ -19,7 +19,7 @@ function createPool(): Pool {
     max: 10,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
-    ssl: isLocalHost ? false : { rejectUnauthorized: false },
+    ssl: isLocalHost ? false : true,
   });
 }
 

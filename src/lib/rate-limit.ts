@@ -4,7 +4,13 @@ import { getPool } from "@/lib/db/pool";
 export const RATE_LIMIT_MAX_PER_HOUR = 15;
 
 export function hashClientIp(ip: string): string {
-  const salt = process.env.RATE_LIMIT_SALT || "settleguard-default-dev-salt";
+  const envSalt = process.env.RATE_LIMIT_SALT?.trim();
+  if (!envSalt && process.env.NODE_ENV === "production") {
+    throw new Error(
+      "RATE_LIMIT_SALT environment variable must be configured in production."
+    );
+  }
+  const salt = envSalt || "settleguard-default-dev-salt";
   return crypto
     .createHash("sha256")
     .update(`${salt}:${ip.trim() || "unknown"}`)

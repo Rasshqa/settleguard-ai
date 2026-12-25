@@ -227,6 +227,16 @@ function buildGate3SkuUpdatesAndDiff(
   skuPricesMap: Record<string, number>;
   skuDiff: OverrideDiffMap;
 } {
+  const knownSkus = new Set(draftItems.map((item) => item.sku_code));
+  for (const skuCode of Object.keys(overrides)) {
+    if (!knownSkus.has(skuCode)) {
+      throw new HitlResolutionError(
+        400,
+        `SKU "${skuCode}" tidak ditemukan dalam daftar rekomendasi Gate 3.`
+      );
+    }
+  }
+
   const updates: ComputedSkuPriceUpdate[] = [];
   const skuPricesMap: Record<string, number> = {};
   const skuDiff: OverrideDiffMap = {};

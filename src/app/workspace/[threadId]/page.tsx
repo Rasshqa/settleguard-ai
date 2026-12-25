@@ -9,12 +9,14 @@ import {
   Store,
 } from "lucide-react";
 import { AuditTrailTab } from "@/components/workspace/AuditTrailTab";
+import { LiveAgentConsole } from "@/components/workspace/LiveAgentConsole";
 import { getPool } from "@/lib/db/pool";
 import {
   formatBpsPercent,
   formatRupiah,
   stripIngestContext,
   type AuditFinding,
+  type BatchStatus,
   type DeterministicSummary,
 } from "@/lib/domain/types";
 import { evaluateTaxThresholdRadar } from "@/lib/rules/audit-rules";
@@ -390,6 +392,12 @@ export default async function WorkspaceBatchPage(context: {
             </div>
           )}
         </section>
+
+        <LiveAgentConsole
+          threadId={String(batch.thread_id)}
+          batchId={String(batch.id)}
+          initialStatus={batch.status as BatchStatus}
+        />
 
         {deterministicSummary && (
           <FindingsAndRadarView

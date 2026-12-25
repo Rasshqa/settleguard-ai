@@ -9,6 +9,7 @@ import {
   Store,
 } from "lucide-react";
 import { AuditTrailTab } from "@/components/workspace/AuditTrailTab";
+import { HitlReviewDrawer } from "@/components/workspace/HitlReviewDrawer";
 import { LiveAgentConsole } from "@/components/workspace/LiveAgentConsole";
 import { getPool } from "@/lib/db/pool";
 import {
@@ -18,6 +19,9 @@ import {
   type AuditFinding,
   type BatchStatus,
   type DeterministicSummary,
+  type GateType,
+  type HitlApproval,
+  type HitlDecision,
 } from "@/lib/domain/types";
 import { evaluateTaxThresholdRadar } from "@/lib/rules/audit-rules";
 import { FindingsAndRadarView } from "@/components/workspace/FindingsAndRadarView";
@@ -84,6 +88,56 @@ export default async function WorkspaceBatchPage(context: {
      ORDER BY created_at ASC, id ASC`,
     [batch.id]
   );
+
+  const hitlRes = await pool.query(
+    `SELECT id, batch_id, thread_id, gate_type, idempotency_key,
+            proposed_payload, final_payload, human_override_diff,
+            decision, reviewer_note, generated_artifact_url,
+            resolved_at, created_at
+     FROM hitl_approvals
+     WHERE batch_id = $1
+     ORDER BY CASE gate_type
+       WHEN 'GATE_1_DISPUTE' THEN 1
+       WHEN 'GATE_2_TAX_PMK37' THEN 2
+       ELSE 3
+     END ASC`,
+    [batch.id]
+  );
+
+  const hitlApprovals: HitlApproval[] = hitlRes.rows.map((row) => ({
+    id: String(row.id),
+    batch_id: String(row.batch_id),
+    thread_id: String(row.thread_id),
+    gate_type: row.gate_type as GateType,
+    idempotency_key: row.idempotency_key ? String(row.idempotency_key) : null,
+    proposed_payload:
+      row.proposed_payload && typeof row.proposed_payload === "object"
+        ? (row.proposed_payload as Record<string, unknown>)
+        : {},
+    final_payload:
+      row.final_payload && typeof row.final_payload === "object"
+        ? (row.final_payload as Record<string, unknown>)
+        : null,
+    human_override_diff:
+      row.human_override_diff && typeof row.human_override_diff === "object"
+        ? (row.human_override_diff as Record<string, unknown>)
+        : null,
+    decision: row.decision as HitlDecision,
+    reviewer_note: row.reviewer_note ? String(row.reviewer_note) : null,
+    generated_artifact_url: row.generated_artifact_url
+      ? String(row.generated_artifact_url)
+      : null,
+    resolved_at:
+      row.resolved_at instanceof Date
+        ? row.resolved_at.toISOString()
+        : row.resolved_at
+          ? String(row.resolved_at)
+          : null,
+    created_at:
+      row.created_at instanceof Date
+        ? row.created_at.toISOString()
+        : String(row.created_at ?? new Date().toISOString()),
+  }));
 
   const findings: AuditFinding[] = findingsRes.rows.map((f) => ({
     id: String(f.id),
@@ -397,6 +451,12 @@ export default async function WorkspaceBatchPage(context: {
           threadId={String(batch.thread_id)}
           batchId={String(batch.id)}
           initialStatus={batch.status as BatchStatus}
+        />
+
+        <HitlReviewDrawer
+          approvals={hitlApprovals}
+          storeContext={storeContext}
+          batchStatus={batch.status as BatchStatus}
         />
 
         {deterministicSummary && (

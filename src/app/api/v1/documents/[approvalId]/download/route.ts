@@ -1,0 +1,200 @@
+import { NextResponse } from "next/server";
+import { getPool } from "@/lib/db/pool";
+import {
+  generateDisputePackPdf,
+  generateTaxDeclarationPdf,
+} from "@/lib/documents/pdf-generator";
+import {
+  stripIngestContext,
+  type AuditFinding,
+  type GateType,
+  type HitlApproval,
+  type HitlDecision,
+} from "@/lib/domain/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function toInt(value: unknown): number {
+  const num = Number(value);
+  return Number.isFinite(num) ? Math.trunc(num) : 0;
+}
+
+function toIsoString(value: unknown): string {
+  if (value instanceof Date) return value.toISOString();
+  return String(value ?? new Date().toISOString());
+}
+
+function toNullableIsoString(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  return toIsoString(value);
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ approvalId: string }> }
+) {
+  const { approvalId } = await context.params;
+
+  if (!UUID_REGEX.test(approvalId)) {
+    return NextResponse.json(
+      { error: "approvalId bukan UUID yang valid." },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const pool = getPool();
+    const res = await pool.query(
+      `SELECT a.id, a.batch_id, a.thread_id, a.gate_type, a.idempotency_key,
+              a.proposed_payload, a.final_payload, a.human_override_diff,
+              a.decision, a.reviewer_note, a.generated_artifact_url,
+              a.resolved_at, a.created_at,
+              b.store_name, b.marketplace, b.file_name, b.store_context,
+              b.total_orders, b.gross_revenue_idr, b.detected_leakage_idr
+       FROM hitl_approvals a
+       INNER JOIN settlement_batches b ON b.id = a.batch_id
+       WHERE a.id = $1
+       LIMIT 1`,
+      [approvalId]
+    );
+
+    if ((res.rowCount ?? 0) === 0) {
+      return NextResponse.json(
+        { error: "Dokumen approval tidak ditemukan." },
+        { status: 404 }
+      );
+    }
+
+    const row = res.rows[0] as Record<string, unknown>;
+    const decision = String(row.decision) as HitlDecision;
+
+    if (
+      decision === "QUEUED_PENDING" ||
+      decision === "ACTIVE_PENDING" ||
+      decision === "REJECTED"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            decision === "REJECTED"
+              ? "Gate ini ditolak sehingga dokumen tidak dihasilkan."
+              : "Dokumen belum tersedia karena gate belum disetujui.",
+        },
+        { status: 409 }
+      );
+    }
+
+    const gateType = String(row.gate_type) as GateType;
+    if (gateType === "GATE_3_SKU_PRICING") {
+      return NextResponse.json(
+        {
+          error:
+            "Ekspor CSV SKU Price Update belum tersedia pada modul ini (tersedia di Ticket 06).",
+        },
+        { status: 501 }
+      );
+    }
+
+    const approval: HitlApproval = {
+      id: String(row.id),
+      batch_id: String(row.batch_id),
+      thread_id: String(row.thread_id),
+      gate_type: gateType,
+      idempotency_key: row.idempotency_key ? String(row.idempotency_key) : null,
+      proposed_payload: isObject(row.proposed_payload)
+        ? row.proposed_payload
+        : {},
+      final_payload: isObject(row.final_payload) ? row.final_payload : null,
+      human_override_diff: isObject(row.human_override_diff)
+        ? row.human_override_diff
+        : null,
+      decision,
+      reviewer_note: row.reviewer_note ? String(row.reviewer_note) : null,
+      generated_artifact_url: row.generated_artifact_url
+        ? String(row.generated_artifact_url)
+        : null,
+      resolved_at: toNullableIsoString(row.resolved_at),
+      created_at: toIsoString(row.created_at),
+    };
+
+    const storeContext = stripIngestContext(row.store_context);
+    const batchMeta = {
+      id: String(row.batch_id),
+      thread_id: String(row.thread_id),
+      store_name: String(row.store_name),
+      marketplace: String(row.marketplace),
+      file_name: String(row.file_name),
+      total_orders: toInt(row.total_orders),
+      gross_revenue_idr: toInt(row.gross_revenue_idr),
+      detected_leakage_idr: toInt(row.detected_leakage_idr),
+    };
+
+    const shortId = approval.id.slice(0, 8);
+    let pdfBytes: Uint8Array;
+    let filename: string;
+
+    if (gateType === "GATE_1_DISPUTE") {
+      const findingsRes = await pool.query(
+        `SELECT id, batch_id, transaction_id, finding_type,
+                expected_amount_idr, actual_amount_idr, discrepancy_idr,
+                regulation_ref, confidence_score, details, created_at
+         FROM audit_findings
+         WHERE batch_id = $1
+         ORDER BY created_at ASC, id ASC`,
+        [approval.batch_id]
+      );
+
+      const findings: AuditFinding[] = findingsRes.rows.map((f) => ({
+        id: String(f.id),
+        batch_id: String(f.batch_id),
+        transaction_id: f.transaction_id ? String(f.transaction_id) : null,
+        finding_type: f.finding_type,
+        expected_amount_idr: toInt(f.expected_amount_idr),
+        actual_amount_idr: toInt(f.actual_amount_idr),
+        discrepancy_idr: toInt(f.discrepancy_idr),
+        regulation_ref: f.regulation_ref ? String(f.regulation_ref) : null,
+        confidence_score: Number(f.confidence_score ?? 1),
+        details: isObject(f.details) ? f.details : {},
+        created_at: toIsoString(f.created_at),
+      }));
+
+      pdfBytes = await generateDisputePackPdf({
+        batch: batchMeta,
+        storeContext,
+        approval,
+        findings,
+      });
+      filename = `settleguard-dispute-${shortId}.pdf`;
+    } else {
+      pdfBytes = await generateTaxDeclarationPdf({
+        batch: batchMeta,
+        storeContext,
+        approval,
+      });
+      filename = `settleguard-tax-declaration-${shortId}.pdf`;
+    }
+
+    return new Response(Buffer.from(pdfBytes), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="${filename}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (error) {
+    console.error("[API] Document download error:", error);
+    return NextResponse.json(
+      { error: "Gagal membuat dokumen PDF." },
+      { status: 500 }
+    );
+  }
+}

@@ -13,7 +13,11 @@ import {
   formatBpsPercent,
   formatRupiah,
   stripIngestContext,
+  type AuditFinding,
+  type DeterministicSummary,
 } from "@/lib/domain/types";
+import { evaluateTaxThresholdRadar } from "@/lib/rules/audit-rules";
+import { FindingsAndRadarView } from "@/components/workspace/FindingsAndRadarView";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -68,8 +72,75 @@ export default async function WorkspaceBatchPage(context: {
     [batch.id]
   );
 
+  const findingsRes = await pool.query(
+    `SELECT id, batch_id, transaction_id, finding_type,
+            expected_amount_idr, actual_amount_idr, discrepancy_idr,
+            regulation_ref, confidence_score, details, created_at
+     FROM audit_findings
+     WHERE batch_id = $1
+     ORDER BY created_at ASC, id ASC`,
+    [batch.id]
+  );
+
+  const findings: AuditFinding[] = findingsRes.rows.map((f) => ({
+    id: String(f.id),
+    batch_id: String(f.batch_id),
+    transaction_id: f.transaction_id ? String(f.transaction_id) : null,
+    finding_type: f.finding_type,
+    expected_amount_idr: toInt(f.expected_amount_idr),
+    actual_amount_idr: toInt(f.actual_amount_idr),
+    discrepancy_idr: toInt(f.discrepancy_idr),
+    regulation_ref: f.regulation_ref ? String(f.regulation_ref) : null,
+    confidence_score: Number(f.confidence_score ?? 1),
+    details:
+      f.details && typeof f.details === "object"
+        ? (f.details as Record<string, unknown>)
+        : {},
+    created_at:
+      f.created_at instanceof Date
+        ? f.created_at.toISOString()
+        : String(f.created_at ?? new Date().toISOString()),
+  }));
+
   const grossRevenue = toInt(batch.gross_revenue_idr);
   const ytdTotal = storeContext.ytd_prior_revenue_idr + grossRevenue;
+
+  let deterministicSummary: DeterministicSummary | null = null;
+  if (
+    findings.length > 0 ||
+    batch.status === "WAITING_HITL" ||
+    batch.status === "COMPLETED"
+  ) {
+    let adminLeak = 0;
+    let codLeak = 0;
+    let shippingLeak = 0;
+    const erodedSkus = new Set<string>();
+    for (const f of findings) {
+      if (f.finding_type === "ADMIN_DISCOUNT_MISSING") adminLeak += f.discrepancy_idr;
+      else if (f.finding_type === "COD_RETURN_OVERCHARGE") codLeak += f.discrepancy_idr;
+      else if (f.finding_type === "SHIPPING_DISCREPANCY") shippingLeak += f.discrepancy_idr;
+      else if (f.finding_type === "MARGIN_EROSION") {
+        erodedSkus.add(String(f.details?.sku_code ?? f.id));
+      }
+    }
+    const taxRadar = evaluateTaxThresholdRadar(
+      storeContext.ytd_prior_revenue_idr,
+      grossRevenue
+    );
+    deterministicSummary = {
+      total_orders: toInt(batch.total_orders),
+      gross_revenue_idr: grossRevenue,
+      total_leakage_idr: adminLeak + codLeak + shippingLeak,
+      admin_discount_leakage_idr: adminLeak,
+      cod_return_leakage_idr: codLeak,
+      shipping_discrepancy_idr: shippingLeak,
+      ytd_prior_revenue_idr: taxRadar.ytd_prior_revenue_idr,
+      ytd_total_revenue_idr: taxRadar.ytd_total_revenue_idr,
+      tax_status: taxRadar.tax_status,
+      estimated_pph22_idr: taxRadar.estimated_pph22_idr,
+      eroded_sku_count: erodedSkus.size,
+    };
+  }
 
   return (
     <div className="min-h-screen bg-cream text-ink">
@@ -318,6 +389,13 @@ export default async function WorkspaceBatchPage(context: {
             </div>
           )}
         </section>
+
+        {deterministicSummary && (
+          <FindingsAndRadarView
+            summary={deterministicSummary}
+            findings={findings}
+          />
+        )}
       </main>
     </div>
   );

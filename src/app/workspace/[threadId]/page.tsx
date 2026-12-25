@@ -22,6 +22,7 @@ import {
   type GateType,
   type HitlApproval,
   type HitlDecision,
+  type SkuPriceUpdate,
 } from "@/lib/domain/types";
 import { evaluateTaxThresholdRadar } from "@/lib/rules/audit-rules";
 import { FindingsAndRadarView } from "@/components/workspace/FindingsAndRadarView";
@@ -103,6 +104,33 @@ export default async function WorkspaceBatchPage(context: {
      END ASC`,
     [batch.id]
   );
+
+  const skuUpdatesRes = await pool.query(
+    `SELECT id, batch_id, approval_id, sku_code, current_price_idr,
+            cogs_idr, current_margin_bps, recommended_price_idr,
+            approved_price_idr, projected_margin_bps, created_at
+     FROM sku_price_updates
+     WHERE batch_id = $1
+     ORDER BY sku_code ASC`,
+    [batch.id]
+  );
+
+  const skuPriceUpdates: SkuPriceUpdate[] = skuUpdatesRes.rows.map((s) => ({
+    id: String(s.id),
+    batch_id: String(s.batch_id),
+    approval_id: String(s.approval_id),
+    sku_code: String(s.sku_code),
+    current_price_idr: toInt(s.current_price_idr),
+    cogs_idr: toInt(s.cogs_idr),
+    current_margin_bps: toInt(s.current_margin_bps),
+    recommended_price_idr: toInt(s.recommended_price_idr),
+    approved_price_idr: toInt(s.approved_price_idr),
+    projected_margin_bps: toInt(s.projected_margin_bps),
+    created_at:
+      s.created_at instanceof Date
+        ? s.created_at.toISOString()
+        : String(s.created_at ?? new Date().toISOString()),
+  }));
 
   const hitlApprovals: HitlApproval[] = hitlRes.rows.map((row) => ({
     id: String(row.id),
@@ -345,6 +373,15 @@ export default async function WorkspaceBatchPage(context: {
                   </strong>
                 </span>
               </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>
+                  SKU Price Updates tersimpan:{" "}
+                  <strong className="font-mono">
+                    {skuPriceUpdates.length}
+                  </strong>
+                </span>
+              </li>
             </ul>
             {rawIngest && !rawIngest.canonical_ready && rawIngest.headers && (
               <div className="pt-2">
@@ -457,6 +494,8 @@ export default async function WorkspaceBatchPage(context: {
           approvals={hitlApprovals}
           storeContext={storeContext}
           batchStatus={batch.status as BatchStatus}
+          findings={findings}
+          skuPriceUpdates={skuPriceUpdates}
         />
 
         {deterministicSummary && (

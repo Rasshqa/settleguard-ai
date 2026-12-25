@@ -20,6 +20,13 @@ import {
   generateTaxDeclarationPdf,
   sanitizeWinAnsi,
 } from "@/lib/documents/pdf-generator";
+import {
+  formatCsvNumberCell,
+  generateSkuPriceUpdatesCsv,
+  sanitizeCsvCell,
+} from "@/lib/documents/csv-exporter";
+import { computeProjectedMarginBps } from "@/lib/rules/audit-rules";
+import { GET as downloadDocumentRoute } from "@/app/api/v1/documents/[approvalId]/download/route";
 
 dotenv.config({ path: ".env.local" });
 
@@ -417,7 +424,6 @@ describe("Neon PostgreSQL HITL resolution & idempotency integration", () => {
       `DELETE FROM settlement_batches WHERE store_name LIKE $1`,
       [`${TEST_PREFIX}%`]
     );
-    await closePool();
   }, 30_000);
 
   it("approves Gate 1, advances Gate 2 to ACTIVE_PENDING, replays duplicate Idempotency-Key safely, and rejects cross-gate key reuse", async () => {
@@ -617,5 +623,401 @@ describe("Neon PostgreSQL HITL resolution & idempotency integration", () => {
       expect(err).toBeInstanceOf(HitlResolutionError);
       expect((err as HitlResolutionError).status).toBe(409);
     }
+  }, 45_000);
+});
+
+describe("Formula-injection-safe CSV exporter (Gate 3)", () => {
+  it("sanitizeCsvCell neutralizes leading formula characters including after whitespace and applies RFC 4180 quoting", () => {
+    expect(sanitizeCsvCell("=CMD|' /C calc'!A0")).toBe("'=CMD|' /C calc'!A0");
+    expect(sanitizeCsvCell("+1+1")).toBe("'+1+1");
+    expect(sanitizeCsvCell("-2+2")).toBe("'-2+2");
+    expect(sanitizeCsvCell("@SUM(A1:A2)")).toBe("'@SUM(A1:A2)");
+    expect(sanitizeCsvCell("\t=HYPERLINK(\"https://evil.example\")")).toBe(
+      "\"'\t=HYPERLINK(\"\"https://evil.example\"\")\""
+    );
+    expect(sanitizeCsvCell("\rformula")).toBe("\"'\rformula\"");
+    expect(sanitizeCsvCell("   =1+1")).toBe("'   =1+1");
+    expect(sanitizeCsvCell('SKU, "Promo"\nSpecial')).toBe(
+      '"SKU, ""Promo""\nSpecial"'
+    );
+    expect(sanitizeCsvCell("KNS-ROBUSTA-1KG")).toBe("KNS-ROBUSTA-1KG");
+  });
+
+  it("formatCsvNumberCell preserves exact integer Rupiah and negative margin bps without formula prefix", () => {
+    expect(formatCsvNumberCell(106_000)).toBe("106000");
+    expect(formatCsvNumberCell(0)).toBe("0");
+    expect(formatCsvNumberCell(-350)).toBe("-350");
+    expect(formatCsvNumberCell(1520.9)).toBe("1520");
+  });
+
+  it("generateSkuPriceUpdatesCsv emits exact headers, neutralizes string cells, and preserves numeric columns", () => {
+    const csv = generateSkuPriceUpdatesCsv([
+      {
+        id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        batch_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        approval_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        sku_code: '=CMD("SKU")',
+        current_price_idr: 100_000,
+        cogs_idr: 78_000,
+        current_margin_bps: -350,
+        recommended_price_idr: 106_000,
+        approved_price_idr: 108_500,
+        projected_margin_bps: 1680,
+        created_at: "2026-12-25T09:00:00.000Z",
+      },
+      {
+        id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        batch_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        approval_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        sku_code: "KNS-ARABIKA-250G",
+        current_price_idr: 80_000,
+        cogs_idr: 55_000,
+        current_margin_bps: 900,
+        recommended_price_idr: 86_500,
+        approved_price_idr: 86_500,
+        projected_margin_bps: 1525,
+        created_at: "2026-12-25T09:00:00.000Z",
+      },
+    ]);
+
+    const lines = csv.trimEnd().split("\r\n");
+    expect(lines[0]).toBe(
+      "sku_code,current_price_idr,cogs_idr,current_margin_bps,recommended_price_idr,approved_price_idr,projected_margin_bps,delta_idr,created_at"
+    );
+    expect(lines[1]).toBe(
+      '"\'=CMD(""SKU"")",100000,78000,-350,106000,108500,1680,8500,2026-12-25T09:00:00.000Z'
+    );
+    expect(lines[2]).toBe(
+      "KNS-ARABIKA-250G,80000,55000,900,86500,86500,1525,6500,2026-12-25T09:00:00.000Z"
+    );
+  });
+});
+
+const G3_TEST_PREFIX = "[TEST-HITL-G3]";
+const g3CreatedBatchIds: string[] = [];
+
+async function seedGate3Batch(label: string) {
+  const pool = getPool();
+  const threadId = `test-hitl-g3-${label}-${crypto.randomUUID()}`;
+  const skuA = {
+    sku_code: "KNS-ROBUSTA-1KG",
+    current_price_idr: 100_000,
+    cogs_idr: 78_000,
+    avg_admin_bps: 400,
+    avg_unit_shipping_idr: 8_000,
+    current_margin_bps: 1000,
+    recommended_price_idr: 106_500,
+    projected_margin_bps: computeProjectedMarginBps(106_500, 78_000, 400, 8_000),
+  };
+  const skuB = {
+    sku_code: "=FORMULA-SKU",
+    current_price_idr: 50_000,
+    cogs_idr: 36_000,
+    avg_admin_bps: 325,
+    avg_unit_shipping_idr: 6_000,
+    current_margin_bps: computeProjectedMarginBps(50_000, 36_000, 325, 6_000),
+    recommended_price_idr: 52_000,
+    projected_margin_bps: computeProjectedMarginBps(52_000, 36_000, 325, 6_000),
+  };
+
+  const storeContext = {
+    ...DEFAULT_STORE_CONTEXT,
+    store_name: `${G3_TEST_PREFIX} ${label}`,
+  };
+
+  const batchRes = await pool.query(
+    `INSERT INTO settlement_batches (
+       thread_id, preset_type, store_name, marketplace, file_name,
+       store_context, total_orders, gross_revenue_idr, detected_leakage_idr, status
+     )
+     VALUES ($1, 'standard', $2, 'mixed', 'test-g3.csv', $3::jsonb, 10, 1500000, 200000, 'WAITING_HITL')
+     RETURNING id`,
+    [threadId, `${G3_TEST_PREFIX} ${label}`, JSON.stringify(storeContext)]
+  );
+  const batchId = String(batchRes.rows[0].id);
+  g3CreatedBatchIds.push(batchId);
+
+  for (const sku of [skuA, skuB]) {
+    await pool.query(
+      `INSERT INTO audit_findings (
+         batch_id, transaction_id, finding_type,
+         expected_amount_idr, actual_amount_idr, discrepancy_idr,
+         regulation_ref, confidence_score, details
+       )
+       VALUES ($1, NULL, 'MARGIN_EROSION', $2, $3, $4, 'Target Margin UMKM (Lantai 15%)', 1.00, $5::jsonb)`,
+      [
+        batchId,
+        sku.recommended_price_idr,
+        sku.current_price_idr,
+        Math.max(0, sku.recommended_price_idr - sku.current_price_idr),
+        JSON.stringify({
+          sku_code: sku.sku_code,
+          current_price_idr: sku.current_price_idr,
+          cogs_idr: sku.cogs_idr,
+          avg_admin_bps: sku.avg_admin_bps,
+          avg_unit_shipping_idr: sku.avg_unit_shipping_idr,
+          current_margin_bps: sku.current_margin_bps,
+          target_margin_bps: 1500,
+          recommended_price_idr: sku.recommended_price_idr,
+          projected_margin_bps: sku.projected_margin_bps,
+        }),
+      ]
+    );
+  }
+
+  const proposedPayload = {
+    title: "SKU Price Update — 2 SKU Tererosi",
+    structured_numbers: {
+      eroded_sku_count: 2,
+      sku_items: [skuA, skuB].map((s) => ({
+        sku_code: s.sku_code,
+        current_price_idr: s.current_price_idr,
+        cogs_idr: s.cogs_idr,
+        current_margin_bps: s.current_margin_bps,
+        recommended_price_idr: s.recommended_price_idr,
+        projected_margin_bps: s.projected_margin_bps,
+      })),
+    },
+    narrative_text: "Terdapat 2 SKU dengan margin di bawah 15%.",
+    regulation_refs: ["Target Margin UMKM (Lantai 15%)"],
+    verifier_status: {
+      passed: true,
+      diff_idr: 0,
+      fallback_used: true,
+      source: "deterministic_fallback",
+      layer1_checked: 12,
+      layer2_checked: 1,
+    },
+  };
+
+  const gate3Res = await pool.query(
+    `INSERT INTO hitl_approvals (batch_id, thread_id, gate_type, proposed_payload, decision)
+     VALUES ($1, $2, 'GATE_3_SKU_PRICING', $3::jsonb, 'ACTIVE_PENDING')
+     RETURNING id`,
+    [batchId, threadId, JSON.stringify(proposedPayload)]
+  );
+
+  return {
+    batchId,
+    threadId,
+    gate3Id: String(gate3Res.rows[0].id),
+    skuA,
+    skuB,
+  };
+}
+
+describe("Neon PostgreSQL HITL Gate 3 SKU pricing & CSV download integration", () => {
+  beforeAll(async () => {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL must be set in .env.local for integration tests.");
+    }
+    await getPool().query("SELECT 1");
+  }, 30_000);
+
+  afterAll(async () => {
+    const pool = getPool();
+    if (g3CreatedBatchIds.length > 0) {
+      await pool.query(
+        `DELETE FROM settlement_batches WHERE id = ANY($1::uuid[]) AND store_name LIKE $2`,
+        [g3CreatedBatchIds, `${G3_TEST_PREFIX}%`]
+      );
+    }
+    await pool.query(
+      `DELETE FROM settlement_batches WHERE store_name LIKE $1`,
+      [`${G3_TEST_PREFIX}%`]
+    );
+    await closePool();
+  }, 30_000);
+
+  it("approves Gate 3, isolates sku_price_updates per batch, marks batch COMPLETED, replays idempotently, and serves sanitized CSV", async () => {
+    const batch1 = await seedGate3Batch("approve-1");
+    const batch2 = await seedGate3Batch("approve-2");
+    const idemKey = `idem-g3-approve-${crypto.randomUUID()}`;
+
+    const res = await resolveHitlGate({
+      approvalId: batch1.gate3Id,
+      idempotencyKey: idemKey,
+      decision: "APPROVED",
+      reviewerNote: "Setuju naikkan harga sesuai lantai margin.",
+    });
+
+    expect(res.idempotent_replay).toBe(false);
+    expect(res.approval.decision).toBe("APPROVED");
+    expect(res.next_gate).toBeNull();
+    expect(res.batch_status).toBe("COMPLETED");
+    expect(res.download_url).toBe(`/api/v1/documents/${batch1.gate3Id}/download`);
+
+    // Replay duplicate Idempotency-Key
+    const replay = await resolveHitlGate({
+      approvalId: batch1.gate3Id,
+      idempotencyKey: idemKey,
+      decision: "APPROVED",
+    });
+    expect(replay.idempotent_replay).toBe(true);
+    expect(replay.batch_status).toBe("COMPLETED");
+
+    const pool = getPool();
+    const b1Updates = await pool.query(
+      `SELECT sku_code, approved_price_idr, projected_margin_bps, approval_id
+       FROM sku_price_updates WHERE batch_id = $1 ORDER BY sku_code ASC`,
+      [batch1.batchId]
+    );
+    expect(b1Updates.rowCount).toBe(2);
+    expect(b1Updates.rows.every((r) => String(r.approval_id) === batch1.gate3Id)).toBe(true);
+
+    // Must NOT leak into batch 2
+    const b2Updates = await pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM sku_price_updates WHERE batch_id = $1`,
+      [batch2.batchId]
+    );
+    expect(b2Updates.rows[0].cnt).toBe(0);
+
+    const b1Status = await pool.query(
+      `SELECT status FROM settlement_batches WHERE id = $1`,
+      [batch1.batchId]
+    );
+    expect(b1Status.rows[0].status).toBe("COMPLETED");
+
+    const logsRes = await pool.query(
+      `SELECT action_type FROM audit_logs WHERE batch_id = $1 ORDER BY batch_seq ASC`,
+      [batch1.batchId]
+    );
+    expect(logsRes.rowCount).toBe(1);
+    expect(logsRes.rows[0].action_type).toBe("GATE_3_APPROVED");
+
+    const chain = await verifyAuditChain(batch1.batchId);
+    expect(chain.valid).toBe(true);
+
+    // Verify GET /api/v1/documents/[approvalId]/download serves sanitized CSV
+    const csvResp = await downloadDocumentRoute(
+      new Request(`http://localhost/api/v1/documents/${batch1.gate3Id}/download`),
+      { params: Promise.resolve({ approvalId: batch1.gate3Id }) }
+    );
+    expect(csvResp.status).toBe(200);
+    expect(csvResp.headers.get("content-type")).toBe("text/csv; charset=utf-8");
+    expect(csvResp.headers.get("cache-control")).toBe("no-store");
+    expect(csvResp.headers.get("content-disposition")).toBe(
+      `attachment; filename="settleguard-sku-prices-${batch1.gate3Id.slice(0, 8)}.csv"`
+    );
+    const csvBody = await csvResp.text();
+    expect(csvBody).toContain(
+      "sku_code,current_price_idr,cogs_idr,current_margin_bps,recommended_price_idr,approved_price_idr,projected_margin_bps,delta_idr,created_at"
+    );
+    expect(csvBody).toContain("'=FORMULA-SKU");
+    expect(csvBody).toContain("KNS-ROBUSTA-1KG");
+  }, 45_000);
+
+  it("edits Gate 3 with server-side margin recomputation, logs per-SKU override diff, and rejects invalid prices with 400", async () => {
+    const batch = await seedGate3Batch("edit");
+    const editedPriceA = 110_000;
+    const expectedMarginA = computeProjectedMarginBps(
+      editedPriceA,
+      batch.skuA.cogs_idr,
+      batch.skuA.avg_admin_bps,
+      batch.skuA.avg_unit_shipping_idr
+    );
+
+    // Reject non-integer / non-positive override with 400
+    await expect(
+      resolveHitlGate({
+        approvalId: batch.gate3Id,
+        idempotencyKey: `idem-g3-bad-${crypto.randomUUID()}`,
+        decision: "EDITED",
+        editedPayload: { sku_prices: { "KNS-ROBUSTA-1KG": -1000 } },
+      })
+    ).rejects.toMatchObject({ status: 400 });
+
+    const editedRes = await resolveHitlGate({
+      approvalId: batch.gate3Id,
+      idempotencyKey: `idem-g3-edit-${crypto.randomUUID()}`,
+      decision: "EDITED",
+      editedPayload: {
+        sku_prices: {
+          "KNS-ROBUSTA-1KG": editedPriceA,
+        },
+        projected_margin_bps: 9999, // spoofed value must be ignored
+      },
+      reviewerNote: "Naikkan harga Arabika/Robusta premium.",
+    });
+
+    expect(editedRes.approval.decision).toBe("EDITED");
+    expect(editedRes.batch_status).toBe("COMPLETED");
+    expect(editedRes.next_gate).toBeNull();
+    expect(editedRes.approval.human_override_diff).toMatchObject({
+      "sku_prices.KNS-ROBUSTA-1KG.approved_price_idr": {
+        before: batch.skuA.recommended_price_idr,
+        after: editedPriceA,
+      },
+      "sku_prices.KNS-ROBUSTA-1KG.projected_margin_bps": {
+        before: batch.skuA.projected_margin_bps,
+        after: expectedMarginA,
+      },
+    });
+
+    const pool = getPool();
+    const rowA = await pool.query(
+      `SELECT approved_price_idr, projected_margin_bps
+       FROM sku_price_updates WHERE batch_id = $1 AND sku_code = 'KNS-ROBUSTA-1KG'`,
+      [batch.batchId]
+    );
+    expect(Number(rowA.rows[0].approved_price_idr)).toBe(editedPriceA);
+    expect(Number(rowA.rows[0].projected_margin_bps)).toBe(expectedMarginA);
+
+    const logsRes = await pool.query(
+      `SELECT action_type, payload FROM audit_logs WHERE batch_id = $1`,
+      [batch.batchId]
+    );
+    expect(logsRes.rowCount).toBe(1);
+    expect(logsRes.rows[0].action_type).toBe("GATE_3_EDITED");
+    expect(logsRes.rows[0].payload.human_override_diff).toMatchObject({
+      "sku_prices.KNS-ROBUSTA-1KG.approved_price_idr": {
+        before: batch.skuA.recommended_price_idr,
+        after: editedPriceA,
+      },
+    });
+
+    const chain = await verifyAuditChain(batch.batchId);
+    expect(chain.valid).toBe(true);
+  }, 45_000);
+
+  it("rejecting Gate 3 writes zero sku_price_updates, logs rejection, and marks batch COMPLETED", async () => {
+    const batch = await seedGate3Batch("reject");
+
+    const rejRes = await resolveHitlGate({
+      approvalId: batch.gate3Id,
+      idempotencyKey: `idem-g3-reject-${crypto.randomUUID()}`,
+      decision: "REJECTED",
+      reviewerNote: "Tahan harga saat promo musiman.",
+    });
+
+    expect(rejRes.approval.decision).toBe("REJECTED");
+    expect(rejRes.approval.final_payload).toBeNull();
+    expect(rejRes.approval.generated_artifact_url).toBeNull();
+    expect(rejRes.next_gate).toBeNull();
+    expect(rejRes.batch_status).toBe("COMPLETED");
+
+    const pool = getPool();
+    const updates = await pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM sku_price_updates WHERE batch_id = $1`,
+      [batch.batchId]
+    );
+    expect(updates.rows[0].cnt).toBe(0);
+
+    const statusRes = await pool.query(
+      `SELECT status FROM settlement_batches WHERE id = $1`,
+      [batch.batchId]
+    );
+    expect(statusRes.rows[0].status).toBe("COMPLETED");
+
+    const logsRes = await pool.query(
+      `SELECT action_type, payload FROM audit_logs WHERE batch_id = $1`,
+      [batch.batchId]
+    );
+    expect(logsRes.rowCount).toBe(1);
+    expect(logsRes.rows[0].action_type).toBe("GATE_3_REJECTED");
+    expect(logsRes.rows[0].payload.artifact_generated).toBe(false);
+
+    const chain = await verifyAuditChain(batch.batchId);
+    expect(chain.valid).toBe(true);
   }, 45_000);
 });

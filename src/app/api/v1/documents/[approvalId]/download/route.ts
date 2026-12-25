@@ -4,12 +4,14 @@ import {
   generateDisputePackPdf,
   generateTaxDeclarationPdf,
 } from "@/lib/documents/pdf-generator";
+import { generateSkuPriceUpdatesCsv } from "@/lib/documents/csv-exporter";
 import {
   stripIngestContext,
   type AuditFinding,
   type GateType,
   type HitlApproval,
   type HitlDecision,
+  type SkuPriceUpdate,
 } from "@/lib/domain/types";
 
 export const runtime = "nodejs";
@@ -93,14 +95,44 @@ export async function GET(
     }
 
     const gateType = String(row.gate_type) as GateType;
+    const shortId = String(row.id).slice(0, 8);
+
     if (gateType === "GATE_3_SKU_PRICING") {
-      return NextResponse.json(
-        {
-          error:
-            "Ekspor CSV SKU Price Update belum tersedia pada modul ini (tersedia di Ticket 06).",
-        },
-        { status: 501 }
+      const skuRes = await pool.query(
+        `SELECT id, batch_id, approval_id, sku_code, current_price_idr,
+                cogs_idr, current_margin_bps, recommended_price_idr,
+                approved_price_idr, projected_margin_bps, created_at
+         FROM sku_price_updates
+         WHERE batch_id = $1 AND approval_id = $2
+         ORDER BY sku_code ASC`,
+        [String(row.batch_id), String(row.id)]
       );
+
+      const skuRows: SkuPriceUpdate[] = skuRes.rows.map((s) => ({
+        id: String(s.id),
+        batch_id: String(s.batch_id),
+        approval_id: String(s.approval_id),
+        sku_code: String(s.sku_code),
+        current_price_idr: toInt(s.current_price_idr),
+        cogs_idr: toInt(s.cogs_idr),
+        current_margin_bps: toInt(s.current_margin_bps),
+        recommended_price_idr: toInt(s.recommended_price_idr),
+        approved_price_idr: toInt(s.approved_price_idr),
+        projected_margin_bps: toInt(s.projected_margin_bps),
+        created_at: toIsoString(s.created_at),
+      }));
+
+      const csvBody = generateSkuPriceUpdatesCsv(skuRows);
+      const filename = `settleguard-sku-prices-${shortId}.csv`;
+
+      return new Response(csvBody, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${filename}"`,
+          "Cache-Control": "no-store",
+        },
+      });
     }
 
     const approval: HitlApproval = {
@@ -137,7 +169,6 @@ export async function GET(
       detected_leakage_idr: toInt(row.detected_leakage_idr),
     };
 
-    const shortId = approval.id.slice(0, 8);
     let pdfBytes: Uint8Array;
     let filename: string;
 

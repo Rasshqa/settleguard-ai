@@ -184,6 +184,8 @@ export function LiveAgentConsole({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
   const refreshedRef = useRef(false);
+  const hasCompletedLiveStreamRef = useRef(false);
+  const [pausedGateLabel, setPausedGateLabel] = useState<string>("HITL");
 
   const closeStream = useCallback(() => {
     if (eventSourceRef.current) {
@@ -236,6 +238,8 @@ export function LiveAgentConsole({
   const startStream = useCallback(() => {
     closeStream();
     refreshedRef.current = false;
+    hasCompletedLiveStreamRef.current = false;
+    setPausedGateLabel("HITL");
     setErrorMsg(null);
     setEvents([]);
     setConnectionState("streaming");
@@ -251,12 +255,22 @@ export function LiveAgentConsole({
         setEvents((prev) => [...prev, parsed]);
 
         if (parsed.type === "hitl_interrupt") {
+          hasCompletedLiveStreamRef.current = true;
+          const gateNode = String(parsed.node ?? "").toLowerCase();
+          if (gateNode.includes("gate_3")) {
+            setPausedGateLabel("GATE 3");
+          } else if (gateNode.includes("gate_2")) {
+            setPausedGateLabel("GATE 2");
+          } else if (gateNode.includes("gate_1")) {
+            setPausedGateLabel("GATE 1");
+          }
           setConnectionState("paused");
           if (!refreshedRef.current) {
             refreshedRef.current = true;
             router.refresh();
           }
         } else if (parsed.type === "done") {
+          hasCompletedLiveStreamRef.current = true;
           const nextStatus = parsed.payload?.status;
           setConnectionState(
             nextStatus === "COMPLETED" ? "completed" : "paused"
@@ -304,8 +318,10 @@ export function LiveAgentConsole({
   useEffect(() => {
     if (initialStatus === "PROCESSING") {
       startStream();
-    } else {
+    } else if (!hasCompletedLiveStreamRef.current) {
       void loadHistoricalLogs();
+    } else if (initialStatus === "COMPLETED") {
+      setConnectionState("completed");
     }
 
     return () => {
@@ -323,7 +339,7 @@ export function LiveAgentConsole({
         };
       case "paused":
         return {
-          label: "PAUSED · GATE 1",
+          label: `PAUSED · ${pausedGateLabel}`,
           dotClass: "bg-lime",
           pillClass: "bg-lime/15 text-lime border-lime/30",
         };

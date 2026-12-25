@@ -245,6 +245,8 @@ export function HitlReviewDrawer({
 
   // Cache Idempotency-Key per action attempt so rapid double-clicks reuse the exact same key.
   const idempotencyRef = useRef<{ signature: string; key: string } | null>(null);
+  // Track which gate approval is currently open so router.refresh() does not clear feedback banners.
+  const openedApprovalIdRef = useRef<string | null>(null);
 
   const skuCostMetaByCode = useMemo(() => {
     const map = new Map<
@@ -297,18 +299,25 @@ export function HitlReviewDrawer({
     return skuPriceUpdates.filter((u) => u.approval_id === activeApproval.id);
   }, [activeApproval, skuPriceUpdates]);
 
-  // Seed editor fields when opening a gate drawer.
+  // Seed editor fields when opening a gate drawer; clear feedback only when switching approvals.
   useEffect(() => {
-    if (!activeApproval) return;
+    if (!activeApproval) {
+      openedApprovalIdRef.current = null;
+      return;
+    }
+    const isNewApproval = openedApprovalIdRef.current !== activeApproval.id;
     setNarrative(getInitialNarrative(activeApproval));
     setStoreProfile(getInitialStoreProfile(activeApproval, storeContext));
     setSkuPriceInputs(
       getInitialSkuPrices(activeApproval, activeGate3PersistedUpdates)
     );
     setReviewerNote(activeApproval.reviewer_note ?? "");
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    idempotencyRef.current = null;
+    if (isNewApproval) {
+      openedApprovalIdRef.current = activeApproval.id;
+      setErrorMsg(null);
+      setSuccessMsg(null);
+      idempotencyRef.current = null;
+    }
   }, [activeApproval, storeContext, activeGate3PersistedUpdates]);
 
   // Close on Escape key.

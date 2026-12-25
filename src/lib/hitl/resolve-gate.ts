@@ -347,7 +347,7 @@ export function mergeFinalPayload(
     }
   }
 
-  // Clean passthrough hook for Gate 3 (Ticket 06 extends sku_price_updates execution).
+  // Passthrough for Gate 3 SKU pricing edits (validated separately before DB persistence).
   if (gateType === "GATE_3_SKU_PRICING") {
     for (const [key, value] of Object.entries(edited)) {
       if (

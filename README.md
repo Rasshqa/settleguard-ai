@@ -4,7 +4,7 @@
 
 Built for **Tech League 2026 — GDG on Campus IPB University** (*Theme: Agentic Era: Human-AI Collaboration in the Digital Economy*).
 
-- **Live Demo:** Pending Vercel deployment URL (zero login required)
+- **Live Demo:** https://settleguard-ai-nu.vercel.app (zero login required)
 - **Repository Hygiene:** `.env*` (except `.env.example`), `.scratch/`, and `.worktrees/` are explicitly excluded from version control via `.gitignore`.
 - **Synthetic Data Guarantee:** All preset batches, seller identities, NPWP values, and shipping evidence photos are 100% synthetic (*Zero Real PII*).
 
@@ -42,7 +42,7 @@ SettleGuard AI is a full-stack agentic system built on a 7-node LangGraph.js sta
 | **AI & External Tools** | Google Gemini 2.5 Flash (`@langchain/google-genai`) with Zod Structured Output & Vision, Biteship Sandbox API (4s timeout + deterministic fallback) |
 | **Database** | Neon PostgreSQL (`pg` pool, integer `BIGINT` Rupiah & `INT` basis points) |
 | **Documents & Parsing** | `pdf-lib` (on-the-fly PDF generation), `papaparse` (CSV), `xlsx` (Excel) |
-| **Validation & Testing** | Zod, Vitest (6 test suites, 66 tests) |
+| **Validation & Testing** | Zod, Vitest (6 test suites, 70 tests) |
 | **Deployment** | Vercel (`sin1` region aligned with Neon `aws-ap-southeast-1`) |
 
 ---
@@ -75,7 +75,7 @@ Copy `.env.example` to `.env.local` and supply your values. Never commit `.env.l
 
 ```bash
 # 1. Clone the repository
-git clone <your-public-repo-url>
+git clone https://github.com/Rasshqa/settleguard-ai.git
 cd settleguard-ai
 
 # 2. Install dependencies
@@ -101,7 +101,7 @@ Open `http://localhost:3000`.
 
 ```bash
 npm run typecheck   # TypeScript strict check (tsc --noEmit)
-npm test            # Vitest suites (6 suites / 66 tests)
+npm test            # Vitest suites (6 suites / 70 tests)
 npm run build       # Next.js production build
 ./scripts/verify.sh # Runs typecheck && test && build
 ```

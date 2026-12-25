@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Camera,
   CheckCircle2,
   Scale,
   ShieldAlert,
@@ -20,6 +21,8 @@ import {
 export interface FindingsAndRadarViewProps {
   summary: DeterministicSummary;
   findings: AuditFinding[];
+  onInspectEvidence?: (finding: AuditFinding) => void;
+  hideSummaryAndRadar?: boolean;
 }
 
 const PMK37_THRESHOLD_IDR = 500_000_000;
@@ -64,6 +67,8 @@ const FINDING_META: Record<
 export function FindingsAndRadarView({
   summary,
   findings,
+  onInspectEvidence,
+  hideSummaryAndRadar = false,
 }: FindingsAndRadarViewProps) {
   const [activeFilter, setActiveFilter] = useState<FilterOption>("ALL");
 
@@ -118,8 +123,10 @@ export function FindingsAndRadarView({
 
   return (
     <div className="space-y-6">
-      {/* Deterministic Summary KPI Strip */}
-      <section className="bg-white rounded-3xl p-6 border border-border-soft space-y-4">
+      {!hideSummaryAndRadar && (
+        <>
+          {/* Deterministic Summary KPI Strip */}
+          <section className="bg-white rounded-3xl p-6 border border-border-soft space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-lg font-bold text-ink">
@@ -267,6 +274,8 @@ export function FindingsAndRadarView({
           </div>
         </div>
       </section>
+        </>
+      )}
 
       {/* Audit Findings List */}
       <section className="bg-white rounded-3xl p-6 border border-border-soft space-y-4">
@@ -404,6 +413,20 @@ export function FindingsAndRadarView({
                           </span>
                         )}
                     </div>
+
+                    {onInspectEvidence &&
+                      finding.finding_type === "SHIPPING_DISCREPANCY" && (
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => onInspectEvidence(finding)}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-charcoal hover:bg-charcoal-deep text-lime px-3 py-1.5 text-[11px] font-bold transition cursor-pointer min-h-[34px]"
+                          >
+                            <Camera className="w-3.5 h-3.5" />
+                            Lihat Bukti Foto
+                          </button>
+                        </div>
+                      )}
                   </div>
 
                   <div className="grid grid-cols-3 gap-4 shrink-0 text-right font-mono text-xs tabular-nums">

@@ -17,11 +17,18 @@ import {
 } from "lucide-react";
 import type { AgentSseEvent, AgentSseEventType } from "@/lib/agent/events";
 import type { AuditLogEntry, BatchStatus } from "@/lib/domain/types";
+import {
+  mapConsoleConnectionToAgentCoreState,
+  type AgentCoreState,
+  type ConsoleConnectionState,
+} from "@/components/workspace/agent-core-types";
 
 interface LiveAgentConsoleProps {
   threadId: string;
   batchId: string;
   initialStatus: BatchStatus;
+  onStatusChange?: (state: AgentCoreState) => void;
+  compact?: boolean;
 }
 
 const STREAM_EVENT_TYPES: AgentSseEventType[] = [
@@ -161,12 +168,12 @@ export function LiveAgentConsole({
   threadId,
   batchId,
   initialStatus,
+  onStatusChange,
+  compact = false,
 }: LiveAgentConsoleProps) {
   const router = useRouter();
   const [events, setEvents] = useState<AgentSseEvent[]>([]);
-  const [connectionState, setConnectionState] = useState<
-    "idle" | "streaming" | "restored" | "paused" | "completed" | "error"
-  >(
+  const [connectionState, setConnectionState] = useState<ConsoleConnectionState>(
     initialStatus === "PROCESSING"
       ? "streaming"
       : initialStatus === "COMPLETED"
@@ -287,6 +294,14 @@ export function LiveAgentConsole({
   }, [closeStream, router, threadId]);
 
   useEffect(() => {
+    if (onStatusChange) {
+      onStatusChange(
+        mapConsoleConnectionToAgentCoreState(connectionState, initialStatus)
+      );
+    }
+  }, [connectionState, initialStatus, onStatusChange]);
+
+  useEffect(() => {
     if (initialStatus === "PROCESSING") {
       startStream();
     } else {
@@ -342,35 +357,41 @@ export function LiveAgentConsole({
       aria-label="Live Agent Reasoning Console"
       className="rounded-3xl bg-charcoal-deep text-zinc-100 border border-white/10 overflow-hidden shadow-lg"
     >
-      <div className="bg-charcoal border-b border-white/10 px-5 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-2xl bg-lime/15 border border-lime/25 flex items-center justify-center shrink-0">
+      <div
+        className={`bg-charcoal border-b border-white/10 ${
+          compact ? "px-4 py-3.5" : "px-5 sm:px-6 py-4"
+        } flex flex-col ${
+          compact ? "gap-2.5" : "sm:flex-row sm:items-center justify-between gap-3"
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-lime/15 border border-lime/25 flex items-center justify-center shrink-0">
             <Terminal className="w-4 h-4 text-lime" />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm sm:text-base font-bold text-white tracking-tight">
-                Live Agent Reasoning Console
+              <h2 className="text-sm font-bold text-white tracking-tight">
+                Live Agent Console
               </h2>
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide ${statusMeta.pillClass}`}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide ${statusMeta.pillClass}`}
               >
                 <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
                 {statusMeta.label}
               </span>
             </div>
-            <p className="font-mono text-[11px] text-zinc-400 truncate">
-              LangGraph.js 7-Node · PostgresSaver · thread: {threadId}
+            <p className="font-mono text-[10px] text-zinc-400 truncate">
+              LangGraph.js 7-Node · {threadId}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => void loadHistoricalLogs()}
             disabled={connectionState === "streaming"}
-            className="inline-flex items-center gap-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 px-3 py-1.5 text-[11px] font-semibold text-zinc-200 transition disabled:opacity-40 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 px-3 py-1.5 text-[11px] font-semibold text-zinc-200 transition disabled:opacity-40 cursor-pointer min-h-[34px]"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Muat Log
@@ -379,17 +400,19 @@ export function LiveAgentConsole({
             type="button"
             onClick={startStream}
             disabled={connectionState === "streaming"}
-            className="inline-flex items-center gap-1.5 rounded-full bg-lime hover:bg-lime-hover text-ink px-3.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full bg-lime hover:bg-lime-hover text-ink px-3.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50 cursor-pointer min-h-[34px]"
           >
             <Activity className="w-3.5 h-3.5" />
-            {connectionState === "streaming"
-              ? "Streaming…"
-              : "Jalankan Ulang Stream"}
+            {connectionState === "streaming" ? "Streaming…" : "Putar Ulang"}
           </button>
         </div>
       </div>
 
-      <div className="p-5 sm:p-6 space-y-3 max-h-[520px] overflow-y-auto">
+      <div
+        className={`${
+          compact ? "p-4 max-h-[430px]" : "p-5 sm:p-6 max-h-[520px]"
+        } space-y-2.5 overflow-y-auto`}
+      >
         {errorMsg && (
           <div
             role="alert"

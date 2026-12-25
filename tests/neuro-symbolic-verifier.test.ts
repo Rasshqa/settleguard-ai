@@ -100,6 +100,59 @@ describe("Neuro-Symbolic Verifier (Two-Layer Rp0 Tolerance)", () => {
     ]);
   });
 
+  it("handles Rp. dot prefix, comma thousand separators, and Indonesian scale suffixes (ribu, juta, miliar)", () => {
+    const prose = [
+      "Format Rp. 100.000 dan Rp.100.000 serta format koma Rp100,000 dan Rp1,250,000.",
+      "Skala Rp500 juta, Rp450 juta, Rp1,5 juta, Rp100 ribu, dan Rp1 miliar.",
+      "Abaikan Permen UMKM 3/2026, PMK 37/2025, 50%, 0,5%, 15%, 2026, dan 1200g.",
+    ].join(" ");
+
+    expect(extractCurrencyLiteralsIdr(prose)).toEqual([
+      100_000,
+      100_000,
+      100_000,
+      1_250_000,
+      500_000_000,
+      450_000_000,
+      1_500_000,
+      100_000,
+      1_000_000_000,
+    ]);
+
+    const fixture = buildStandardAuditFixture();
+    const okDrafts = cloneDrafts(
+      buildVerifiedDeterministicDrafts(
+        fixture.batch,
+        fixture.storeContext,
+        fixture.summary,
+        fixture.findings,
+        fixture.skuRecommendations
+      )
+    );
+    okDrafts.tax_draft.narrative_text += " Batas bebas pajak tetap Rp500 juta.";
+    expect(
+      verifyDraftsTwoLayer(
+        okDrafts,
+        fixture.summary,
+        fixture.findings,
+        fixture.storeContext,
+        fixture.skuRecommendations
+      ).passed
+    ).toBe(true);
+
+    const badDrafts = cloneDrafts(okDrafts);
+    badDrafts.tax_draft.narrative_text += " Bukan Rp450 juta.";
+    const badCheck = verifyDraftsTwoLayer(
+      badDrafts,
+      fixture.summary,
+      fixture.findings,
+      fixture.storeContext,
+      fixture.skuRecommendations
+    );
+    expect(badCheck.passed).toBe(false);
+    expect(badCheck.errors.some((e) => e.includes("Rp450.000.000"))).toBe(true);
+  });
+
   it("buildVerifiedDeterministicDrafts passes both Layer 1 and Layer 2 with 0 errors on standard demo bundle", () => {
     const fixture = buildStandardAuditFixture();
     const drafts = buildVerifiedDeterministicDrafts(

@@ -927,6 +927,16 @@ describe("Neon PostgreSQL HITL Gate 3 SKU pricing & CSV download integration", (
       })
     ).rejects.toMatchObject({ status: 400 });
 
+    // Reject unknown sku_code override with 400
+    await expect(
+      resolveHitlGate({
+        approvalId: batch.gate3Id,
+        idempotencyKey: `idem-g3-unknown-sku-${crypto.randomUUID()}`,
+        decision: "EDITED",
+        editedPayload: { sku_prices: { "SKU-DOES-NOT-EXIST": 120_000 } },
+      })
+    ).rejects.toMatchObject({ status: 400 });
+
     const editedRes = await resolveHitlGate({
       approvalId: batch.gate3Id,
       idempotencyKey: `idem-g3-edit-${crypto.randomUUID()}`,

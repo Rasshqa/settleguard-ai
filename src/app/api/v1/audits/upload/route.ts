@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
+import { z } from "zod";
 import { getPool } from "@/lib/db/pool";
 import {
   CANONICAL_HEADERS,
@@ -36,49 +37,86 @@ import {
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
+const ImageTrackingNumbersSchema = z
+  .array(z.string().trim().max(128).nullable())
+  .max(MAX_EVIDENCE_IMAGES);
+
+function parseOptionalJsonTrackingNumbers(
+  raw: FormDataEntryValue | null
+): Array<string | null> {
+  if (!raw || typeof raw !== "string" || !raw.trim()) {
+    return [];
+  }
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(raw);
+  } catch {
+    throw new UploadValidationError(
+      "Format JSON image_tracking_numbers tidak valid.",
+      400
+    );
+  }
+  const result = ImageTrackingNumbersSchema.safeParse(parsedJson);
+  if (!result.success) {
+    throw new UploadValidationError(
+      "Data image_tracking_numbers harus berupa array string/null sesuai urutan foto.",
+      400
+    );
+  }
+  return result.data.map((entry) => (entry && entry.trim() ? entry.trim() : null));
+}
+
 async function insertTransactions(
   client: PoolClient,
   batchId: string,
   transactions: SettlementTransactionInput[]
 ): Promise<void> {
+  if (transactions.length === 0) return;
+
+  const values: unknown[] = [];
+  const placeholders: string[] = [];
+  let paramIdx = 1;
+
   for (const tx of transactions) {
-    await client.query(
-      `INSERT INTO settlement_transactions (
-        batch_id, marketplace, order_id, sku_code, tx_date, quantity,
-        gross_amount_idr, cogs_idr, cogs_estimated, admin_fee_idr,
-        shipping_charged_idr, net_payout_idr, is_cod_return,
-        tracking_number, courier, origin_city, destination_city,
-        billed_weight_gram, evidence_image_url
-      ) VALUES (
-        $1, $2, $3, $4, $5, $6,
-        $7, $8, $9, $10,
-        $11, $12, $13,
-        $14, $15, $16, $17,
-        $18, $19
-      )`,
-      [
-        batchId,
-        tx.marketplace,
-        tx.order_id,
-        tx.sku_code,
-        tx.tx_date,
-        tx.quantity,
-        tx.gross_amount_idr,
-        tx.cogs_idr,
-        tx.cogs_estimated,
-        tx.admin_fee_idr,
-        tx.shipping_charged_idr,
-        tx.net_payout_idr,
-        tx.is_cod_return,
-        tx.tracking_number ?? null,
-        tx.courier ?? null,
-        tx.origin_city ?? null,
-        tx.destination_city ?? null,
-        tx.billed_weight_gram ?? null,
-        tx.evidence_image_url ?? null,
-      ]
+    const rowPlaceholders: string[] = [];
+    for (let i = 0; i < 19; i += 1) {
+      rowPlaceholders.push(i === 4 ? `$${paramIdx}::date` : `$${paramIdx}`);
+      paramIdx += 1;
+    }
+    placeholders.push(`(${rowPlaceholders.join(", ")})`);
+    values.push(
+      batchId,
+      tx.marketplace,
+      tx.order_id,
+      tx.sku_code,
+      tx.tx_date,
+      tx.quantity,
+      tx.gross_amount_idr,
+      tx.cogs_idr,
+      tx.cogs_estimated,
+      tx.admin_fee_idr,
+      tx.shipping_charged_idr,
+      tx.net_payout_idr,
+      tx.is_cod_return,
+      tx.tracking_number ?? null,
+      tx.courier ?? null,
+      tx.origin_city ?? null,
+      tx.destination_city ?? null,
+      tx.billed_weight_gram ?? null,
+      tx.evidence_image_url ?? null
     );
   }
+
+  await client.query(
+    `INSERT INTO settlement_transactions (
+      batch_id, marketplace, order_id, sku_code, tx_date, quantity,
+      gross_amount_idr, cogs_idr, cogs_estimated, admin_fee_idr,
+      shipping_charged_idr, net_payout_idr, is_cod_return,
+      tracking_number, courier, origin_city, destination_city,
+      billed_weight_gram, evidence_image_url
+    ) VALUES ${placeholders.join(", ")}`,
+    values
+  );
 }
 
 function buildThreadId(presetType: PresetType): string {
@@ -130,25 +168,6 @@ export async function POST(request: Request) {
           { status: 413 }
         );
       }
-    }
-
-    const rate = await checkAndConsumeRateLimit(request);
-    if (!rate.allowed) {
-      return NextResponse.json(
-        {
-          error:
-            "Batas rate limit tercapai (maksimal 15 audit baru per jam per alamat IP). Silakan coba lagi pada jam berikutnya.",
-          limit: rate.limit,
-          window_start: rate.window_start,
-        },
-        {
-          status: 429,
-          headers: {
-            "X-RateLimit-Limit": String(rate.limit),
-            "X-RateLimit-Remaining": "0",
-          },
-        }
-      );
     }
 
     const contentType = (request.headers.get("content-type") ?? "").toLowerCase();
@@ -257,12 +276,16 @@ export async function POST(request: Request) {
       }
 
       storeContext = parseOptionalJsonStoreContext(formData.get("store_context"));
+      const imageTrackingNumbers = parseOptionalJsonTrackingNumbers(
+        formData.get("image_tracking_numbers")
+      );
 
       const fileBuffer = Buffer.from(await fileEntry.arrayBuffer());
       const parsedSheet = parseSpreadsheetBuffer(fileEntry.name, fileBuffer);
 
       const evidenceImages: EvidenceImageRef[] = [];
-      for (const img of imageEntries) {
+      for (let idx = 0; idx < imageEntries.length; idx += 1) {
+        const img = imageEntries[idx];
         if (!isAllowedImageMime(img.type)) {
           throw new UploadValidationError(
             `Format foto bukti tidak didukung (${img.name}). Gunakan PNG, JPEG, atau WebP.`,
@@ -271,7 +294,9 @@ export async function POST(request: Request) {
         }
         const imgBuf = Buffer.from(await img.arrayBuffer());
         const base64 = imgBuf.toString("base64");
+        const trackingNumber = imageTrackingNumbers[idx] ?? undefined;
         evidenceImages.push({
+          ...(trackingNumber ? { tracking_number: trackingNumber } : {}),
           file_name: img.name,
           mime_type: img.type.toLowerCase() as
             | "image/png"
@@ -287,6 +312,14 @@ export async function POST(request: Request) {
 
       if (parsedSheet.is_canonical) {
         const evidenceByTracking = new Map<string, string>();
+        for (const img of evidenceImages) {
+          if (img.tracking_number && img.url) {
+            evidenceByTracking.set(
+              img.tracking_number.trim().toUpperCase(),
+              img.url
+            );
+          }
+        }
         normalizedTxs = parsedSheet.rows.map((row) =>
           mapCanonicalRowToTransaction(row, storeContext, evidenceByTracking)
         );
@@ -315,6 +348,25 @@ export async function POST(request: Request) {
       throw new UploadValidationError(
         "Content-Type tidak didukung. Gunakan application/json untuk demo atau multipart/form-data untuk unggah file.",
         415
+      );
+    }
+
+    const rate = await checkAndConsumeRateLimit(request);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          error:
+            "Batas rate limit tercapai (maksimal 15 audit baru per jam per alamat IP). Silakan coba lagi pada jam berikutnya.",
+          limit: rate.limit,
+          window_start: rate.window_start,
+        },
+        {
+          status: 429,
+          headers: {
+            "X-RateLimit-Limit": String(rate.limit),
+            "X-RateLimit-Remaining": "0",
+          },
+        }
       );
     }
 

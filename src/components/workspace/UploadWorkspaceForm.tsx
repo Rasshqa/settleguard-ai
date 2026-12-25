@@ -27,12 +27,18 @@ interface CompressedImage {
   file: File;
   originalBytes: number;
   compressedBytes: number;
+  trackingNumber: string;
 }
 
 async function compressImageFile(file: File): Promise<CompressedImage> {
   const originalBytes = file.size;
   if (typeof window === "undefined") {
-    return { file, originalBytes, compressedBytes: file.size };
+    return {
+      file,
+      originalBytes,
+      compressedBytes: file.size,
+      trackingNumber: "",
+    };
   }
 
   return new Promise((resolve) => {
@@ -58,7 +64,12 @@ async function compressImageFile(file: File): Promise<CompressedImage> {
       canvas.height = height;
       const ctx = canvas.getContext("2d");
       if (!ctx) {
-        resolve({ file, originalBytes, compressedBytes: file.size });
+        resolve({
+          file,
+          originalBytes,
+          compressedBytes: file.size,
+          trackingNumber: "",
+        });
         return;
       }
       ctx.drawImage(img, 0, 0, width, height);
@@ -66,7 +77,12 @@ async function compressImageFile(file: File): Promise<CompressedImage> {
       canvas.toBlob(
         (blob) => {
           if (!blob || blob.size >= file.size) {
-            resolve({ file, originalBytes, compressedBytes: file.size });
+            resolve({
+              file,
+              originalBytes,
+              compressedBytes: file.size,
+              trackingNumber: "",
+            });
             return;
           }
           const newName = file.name.replace(/\.[^.]+$/, ".jpg");
@@ -75,6 +91,7 @@ async function compressImageFile(file: File): Promise<CompressedImage> {
             file: compressed,
             originalBytes,
             compressedBytes: compressed.size,
+            trackingNumber: "",
           });
         },
         "image/jpeg",
@@ -84,7 +101,12 @@ async function compressImageFile(file: File): Promise<CompressedImage> {
 
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      resolve({ file, originalBytes, compressedBytes: file.size });
+      resolve({
+        file,
+        originalBytes,
+        compressedBytes: file.size,
+        trackingNumber: "",
+      });
     };
 
     img.src = objectUrl;
@@ -227,6 +249,14 @@ export default function UploadWorkspaceForm() {
       );
       for (const img of images) {
         formData.append("images", img.file);
+      }
+      if (images.length > 0) {
+        formData.append(
+          "image_tracking_numbers",
+          JSON.stringify(
+            images.map((img) => img.trackingNumber.trim() || null)
+          )
+        );
       }
 
       const res = await fetch("/api/v1/audits/upload", {
@@ -524,25 +554,43 @@ export default function UploadWorkspaceForm() {
         </div>
 
         {images.length > 0 && (
-          <div className="flex flex-wrap gap-2">
+          <div className="space-y-2.5">
             {images.map((img, idx) => (
               <div
                 key={`${img.file.name}-${idx}`}
-                className="inline-flex items-center gap-2 rounded-full bg-cream-soft border border-border-soft px-3.5 py-1.5 text-xs"
+                className="flex flex-col sm:flex-row sm:items-center gap-2.5 rounded-2xl bg-cream-soft border border-border-soft px-4 py-2.5 text-xs"
               >
-                <span className="font-medium text-ink max-w-[180px] truncate">
-                  {img.file.name}
-                </span>
-                <span className="font-mono text-muted">
-                  {formatBytes(img.compressedBytes)}
-                </span>
+                <div className="flex items-center gap-2 min-w-0 sm:flex-1">
+                  <span className="font-medium text-ink truncate">
+                    {img.file.name}
+                  </span>
+                  <span className="font-mono text-muted shrink-0">
+                    {formatBytes(img.compressedBytes)}
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  value={img.trackingNumber}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setImages((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, trackingNumber: val } : item
+                      )
+                    );
+                  }}
+                  placeholder="No. Resi (opsional)"
+                  aria-label={`No. Resi untuk ${img.file.name}`}
+                  maxLength={128}
+                  className="w-full sm:w-56 rounded-xl border border-border-soft bg-white px-3 py-1.5 text-xs font-mono text-ink placeholder:font-sans placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-charcoal"
+                />
                 <button
                   type="button"
                   onClick={() =>
                     setImages((prev) => prev.filter((_, i) => i !== idx))
                   }
                   aria-label={`Hapus ${img.file.name}`}
-                  className="text-muted hover:text-ink cursor-pointer"
+                  className="self-end sm:self-center text-muted hover:text-ink cursor-pointer p-1"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>

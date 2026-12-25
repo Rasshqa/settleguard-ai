@@ -43,7 +43,7 @@ async function resolveImageDataUrl(imageUrl: string): Promise<string> {
     const publicDemoRoot = path.resolve(process.cwd(), "public", "demo");
     const fileName = path.basename(imageUrl);
     const resolved = path.resolve(publicDemoRoot, fileName);
-    if (!resolved.startsWith(publicDemoRoot)) {
+    if (!resolved.startsWith(publicDemoRoot + path.sep)) {
       throw new Error("Invalid demo image path");
     }
     const bytes = await fs.readFile(resolved);
@@ -134,7 +134,14 @@ export async function extractWeighingEvidence(
 
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const extracted = await structuredModel.invoke([message]);
+        const rawExtracted = await structuredModel.invoke([message]);
+        const parsed = WeighingEvidenceZod.safeParse(rawExtracted);
+        if (!parsed.success) {
+          throw new Error(
+            `Gemini Vision output failed schema validation: ${parsed.error.message}`
+          );
+        }
+        const extracted = parsed.data;
         return {
           weight_gram: Math.trunc(extracted.weight_gram),
           tracking_number: extracted.tracking_number.trim(),

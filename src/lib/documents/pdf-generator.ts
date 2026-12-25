@@ -5,6 +5,11 @@ import {
   type HitlApproval,
   type StoreContext,
 } from "@/lib/domain/types";
+import {
+  PMK37_PPH22_BPS,
+  PMK37_THRESHOLD_IDR,
+  evaluateTaxThresholdRadar,
+} from "@/lib/rules/audit-rules";
 
 export interface PdfBatchMeta {
   id: string;
@@ -832,21 +837,18 @@ export async function generateTaxDeclarationPdf(
     structured.batch_gross_revenue_idr,
     batch.gross_revenue_idr
   );
-  const ytdTotal = asInt(structured.ytd_total_revenue_idr, ytdPrior + batchGross);
-  const threshold = asInt(structured.threshold_idr, 500_000_000);
+  const radarFallback = evaluateTaxThresholdRadar(ytdPrior, batchGross);
+  const ytdTotal = asInt(
+    structured.ytd_total_revenue_idr,
+    radarFallback.ytd_total_revenue_idr
+  );
+  const threshold = asInt(structured.threshold_idr, PMK37_THRESHOLD_IDR);
   const excess = Math.max(0, ytdTotal - threshold);
   const estimatedPph22 = asInt(
     structured.estimated_pph22_idr,
-    Math.floor((excess * 50) / 10000)
+    Math.floor((excess * PMK37_PPH22_BPS) / 10000)
   );
-  const taxStatus = String(
-    structured.tax_status ??
-      (ytdTotal > threshold
-        ? "EXCEEDED_THRESHOLD"
-        : ytdTotal >= 400_000_000
-          ? "APPROACHING_THRESHOLD"
-          : "SAFE")
-  );
+  const taxStatus = String(structured.tax_status ?? radarFallback.tax_status);
 
   const statusColor =
     taxStatus === "EXCEEDED_THRESHOLD"

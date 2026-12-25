@@ -10,8 +10,10 @@ import {
   computeHeaderHash,
 } from "@/lib/demo/bundles";
 import type { SettlementTransactionInput, StoreContext } from "@/lib/domain/types";
+import * as dbPool from "@/lib/db/pool";
 import {
   inferSchemaMappingDeterministic,
+  lookupOrInferSchema,
   normalizeRowsToTransactions,
 } from "@/lib/normalizer/schema-normalizer";
 import {
@@ -19,6 +21,7 @@ import {
   PMK37_THRESHOLD_IDR,
   computeProjectedMarginBps,
   evaluateTaxThresholdRadar,
+  formatMarginErosionRef,
   runDeterministicAudit,
   type ShippingComparisonInput,
 } from "@/lib/rules/audit-rules";
@@ -502,5 +505,72 @@ describe("Schema-Drift deterministic fallback mapper & missing COGS flag", () =>
     expect(tx?.cogs_idr).toBe(650_000);
     expect(tx?.cogs_estimated).toBe(true);
     expect(tx?.net_payout_idr).toBe(960_000);
+  });
+
+  it("formats custom target_margin_bps in MARGIN_EROSION regulation_ref", () => {
+    expect(formatMarginErosionRef(1500)).toBe("Target Margin UMKM (Lantai 15%)");
+    expect(formatMarginErosionRef(2000)).toBe("Target Margin UMKM (Lantai 20%)");
+    expect(formatMarginErosionRef(1250)).toBe("Target Margin UMKM (Lantai 12,50%)");
+
+    const customContext: StoreContext = {
+      ...DEFAULT_STORE_CONTEXT,
+      target_margin_bps: 2000,
+    };
+    const tx = makeBaseTx({
+      sku_code: "SKU-CUSTOM-TARGET",
+      gross_amount_idr: 100_000,
+      cogs_idr: 80_000,
+      admin_fee_idr: 4_000,
+    });
+    const res = runDeterministicAudit([tx], customContext, []);
+    const marginFinding = res.findings.find(
+      (f) => f.finding_type === "MARGIN_EROSION"
+    );
+    expect(marginFinding?.regulation_ref).toBe("Target Margin UMKM (Lantai 20%)");
+  });
+
+  it("persists and returns deterministic_fallback provenance (not ai_agent) when GEMINI_API_KEY is absent", async () => {
+    const prevKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+
+    const queryMock = vi
+      .fn()
+      // Cache miss
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      // Insert deterministic fallback row
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] })
+      // Subsequent lookup hit returning persisted row
+      .mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [
+          {
+            canonical_mapping: { order_id: "ID Orderan" },
+            created_by: "deterministic_fallback",
+          },
+        ],
+      });
+
+    const poolSpy = vi
+      .spyOn(dbPool, "getPool")
+      .mockReturnValue({ query: queryMock } as unknown as ReturnType<
+        typeof dbPool.getPool
+      >);
+
+    try {
+      const first = await lookupOrInferSchema([...SCHEMA_DRIFT_HEADERS], "mixed");
+      expect(first.cacheHit).toBe(false);
+      expect(first.fallbackUsed).toBe(true);
+      expect(first.source).toBe("deterministic_fallback");
+      // 5th parameter ($5) in INSERT schema_mappings must be 'deterministic_fallback'
+      expect(queryMock.mock.calls[1]?.[1]?.[4]).toBe("deterministic_fallback");
+
+      const second = await lookupOrInferSchema([...SCHEMA_DRIFT_HEADERS], "mixed");
+      expect(second.cacheHit).toBe(true);
+      expect(second.fallbackUsed).toBe(true);
+      expect(second.source).toBe("deterministic_fallback");
+    } finally {
+      poolSpy.mockRestore();
+      if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
+    }
   });
 });

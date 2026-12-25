@@ -283,6 +283,67 @@ async function deterministicAuditNode(
       : null,
   }));
 
+  const preExtractedEvidence = new Map<
+    string,
+    Awaited<ReturnType<typeof extractWeighingEvidence>>
+  >();
+
+  const attachedUrls = new Set(
+    txRows
+      .map((tx) => tx.evidence_image_url)
+      .filter((url): url is string => Boolean(url))
+  );
+  const rawEvidenceImages = batch.rawIngest?.evidence_images ?? [];
+  const unmatchedImages = rawEvidenceImages.filter(
+    (img) => Boolean(img.url) && !attachedUrls.has(img.url)
+  );
+
+  for (const img of unmatchedImages) {
+    const synthetic = SYNTHETIC_EVIDENCE_META[img.url];
+    const evidence = await extractWeighingEvidence(img.url, {
+      tracking_number: img.tracking_number ?? synthetic?.tracking_number,
+      actual_weight_gram:
+        img.actual_weight_gram ?? synthetic?.actual_weight_gram,
+      confidence: img.confidence ?? synthetic?.confidence,
+    });
+    const candidateTracking = (
+      evidence.tracking_number ||
+      img.tracking_number ||
+      ""
+    )
+      .trim()
+      .toUpperCase();
+    if (!candidateTracking) continue;
+
+    const matchedTx =
+      txRows.find(
+        (tx) =>
+          !tx.is_cod_return &&
+          !tx.evidence_image_url &&
+          tx.tracking_number?.trim().toUpperCase() === candidateTracking
+      ) ??
+      txRows.find(
+        (tx) =>
+          !tx.is_cod_return &&
+          tx.tracking_number?.trim().toUpperCase() === candidateTracking
+      );
+
+    if (!matchedTx) continue;
+
+    matchedTx.evidence_image_url = img.url;
+    attachedUrls.add(img.url);
+    preExtractedEvidence.set(img.url, evidence);
+
+    if (matchedTx.id) {
+      await pool.query(
+        `UPDATE settlement_transactions
+         SET evidence_image_url = $2
+         WHERE id = $1 AND batch_id = $3`,
+        [matchedTx.id, img.url, batch.id]
+      );
+    }
+  }
+
   const evidenceTxs = txRows.filter(
     (tx) => Boolean(tx.evidence_image_url) && !tx.is_cod_return
   );
@@ -294,11 +355,13 @@ async function deterministicAuditNode(
     evidenceTxs.map(async (tx) => {
       const imageUrl = tx.evidence_image_url as string;
       const synthetic = SYNTHETIC_EVIDENCE_META[imageUrl];
-      const evidence = await extractWeighingEvidence(imageUrl, {
-        tracking_number: tx.tracking_number ?? synthetic?.tracking_number,
-        actual_weight_gram: synthetic?.actual_weight_gram,
-        confidence: synthetic?.confidence,
-      });
+      const evidence =
+        preExtractedEvidence.get(imageUrl) ??
+        (await extractWeighingEvidence(imageUrl, {
+          tracking_number: tx.tracking_number ?? synthetic?.tracking_number,
+          actual_weight_gram: synthetic?.actual_weight_gram,
+          confidence: synthetic?.confidence,
+        }));
 
       const origin = tx.origin_city ?? synthetic?.origin_city ?? "Bogor";
       const destination =
@@ -777,6 +840,88 @@ function makeEvent(
   };
 }
 
+async function emitRestoredBatchState(
+  pool: ReturnType<typeof getPool>,
+  batchRow: {
+    id: unknown;
+    status: unknown;
+    total_orders: unknown;
+    gross_revenue_idr: unknown;
+    detected_leakage_idr: unknown;
+  },
+  emit: (event: AgentSseEvent) => void
+): Promise<void> {
+  const batchId = String(batchRow.id);
+  const status = String(batchRow.status);
+
+  const approvalsRes = await pool.query(
+    `SELECT id, gate_type, decision, proposed_payload
+     FROM hitl_approvals
+     WHERE batch_id = $1
+     ORDER BY CASE gate_type
+       WHEN 'GATE_1_DISPUTE' THEN 1
+       WHEN 'GATE_2_TAX_PMK37' THEN 2
+       WHEN 'GATE_3_SKU_PRICING' THEN 3
+       ELSE 4
+     END`,
+    [batchId]
+  );
+
+  const activeApproval = approvalsRes.rows.find(
+    (r) => r.decision === "ACTIVE_PENDING"
+  );
+
+  emit(
+    makeEvent({
+      type: "node_complete",
+      node: "state_restored",
+      title: "State Batch Dipulihkan",
+      message: `Settlement Batch berstatus ${status}. Seluruh hasil audit dan checkpointer tersimpan aman di Neon PostgreSQL.`,
+      badges: [{ label: status, tone: status === "COMPLETED" ? "emerald" : "lime" }],
+      payload: {
+        batch_id: batchId,
+        status,
+        total_orders: toInt(batchRow.total_orders),
+        gross_revenue_idr: toInt(batchRow.gross_revenue_idr),
+        detected_leakage_idr: toInt(batchRow.detected_leakage_idr),
+        approvals: approvalsRes.rows.map((r) => ({
+          id: String(r.id),
+          gate_type: String(r.gate_type),
+          decision: String(r.decision),
+        })),
+      },
+    })
+  );
+
+  if (activeApproval) {
+    emit(
+      makeEvent({
+        type: "hitl_interrupt",
+        node: "hitl_gate_1_dispute",
+        title: `Menunggu Review: ${String(activeApproval.gate_type)}`,
+        message: "Alur dijeda rapi pada HITL Gate untuk keputusan manusia.",
+        badges: [{ label: "ACTIVE_PENDING", tone: "lime" }],
+        payload: {
+          gate: String(activeApproval.gate_type),
+          approval_id: String(activeApproval.id),
+          draft: activeApproval.proposed_payload,
+        },
+      })
+    );
+  }
+
+  emit(
+    makeEvent({
+      type: "done",
+      message:
+        status === "COMPLETED"
+          ? "Seluruh alur audit dan HITL Gate telah selesai."
+          : "Stream ditutup rapi — siap untuk keputusan HITL Gate.",
+      payload: { status, batch_id: batchId },
+    })
+  );
+}
+
 /**
  * Executes the Phase-1 stateless SSE audit pipeline through Gate 1 interrupt
  * (or emits persisted state immediately if already WAITING_HITL / COMPLETED).
@@ -812,87 +957,88 @@ export async function runAuditPipelineWithEvents(
 
   // Already paused at HITL or completed — do NOT re-execute LangGraph
   if (status === "WAITING_HITL" || status === "COMPLETED") {
-    const approvalsRes = await pool.query(
-      `SELECT id, gate_type, decision, proposed_payload
-       FROM hitl_approvals
-       WHERE batch_id = $1
-       ORDER BY CASE gate_type
-         WHEN 'GATE_1_DISPUTE' THEN 1
-         WHEN 'GATE_2_TAX_PMK37' THEN 2
-         WHEN 'GATE_3_SKU_PRICING' THEN 3
-         ELSE 4
-       END`,
-      [batchId]
-    );
-
-    const activeApproval = approvalsRes.rows.find(
-      (r) => r.decision === "ACTIVE_PENDING"
-    );
-
-    emit(
-      makeEvent({
-        type: "node_complete",
-        node: "state_restored",
-        title: "State Batch Dipulihkan",
-        message: `Settlement Batch berstatus ${status}. Seluruh hasil audit dan checkpointer tersimpan aman di Neon PostgreSQL.`,
-        badges: [{ label: status, tone: status === "COMPLETED" ? "emerald" : "lime" }],
-        payload: {
-          batch_id: batchId,
-          status,
-          total_orders: toInt(batchRow.total_orders),
-          gross_revenue_idr: toInt(batchRow.gross_revenue_idr),
-          detected_leakage_idr: toInt(batchRow.detected_leakage_idr),
-          approvals: approvalsRes.rows.map((r) => ({
-            id: String(r.id),
-            gate_type: String(r.gate_type),
-            decision: String(r.decision),
-          })),
-        },
-      })
-    );
-
-    if (activeApproval) {
-      emit(
-        makeEvent({
-          type: "hitl_interrupt",
-          node: "hitl_gate_1_dispute",
-          title: `Menunggu Review: ${String(activeApproval.gate_type)}`,
-          message: "Alur dijeda rapi pada HITL Gate untuk keputusan manusia.",
-          badges: [{ label: "ACTIVE_PENDING", tone: "lime" }],
-          payload: {
-            gate: String(activeApproval.gate_type),
-            approval_id: String(activeApproval.id),
-            draft: activeApproval.proposed_payload,
-          },
-        })
-      );
-    }
-
-    emit(
-      makeEvent({
-        type: "done",
-        message:
-          status === "COMPLETED"
-            ? "Seluruh alur audit dan HITL Gate telah selesai."
-            : "Stream ditutup rapi — siap untuk keputusan HITL Gate.",
-        payload: { status, batch_id: batchId },
-      })
-    );
-
+    await emitRestoredBatchState(pool, batchRow, emit);
     return {};
   }
 
-  // Fresh PROCESSING batch — run LangGraph.js through Gate 1 interrupt
-  emit(
-    makeEvent({
-      type: "node_start",
-      node: "ingest_and_normalize_node",
-      title: "1. Ingest & Schema-Drift Normalizer",
-      message: "Memeriksa sidik jari SHA-256 header dan normalisasi transaksi di Neon…",
-    })
-  );
-
+  // Acquire session-level PostgreSQL advisory lock so concurrent SSE connects
+  // for the same thread_id do not execute LangGraph twice.
+  const lockClient = await pool.connect();
+  let locked = false;
   try {
+    const lockRes = await lockClient.query<{ locked: boolean }>(
+      `SELECT pg_try_advisory_lock(hashtext($1)) AS locked`,
+      [threadId]
+    );
+    locked = Boolean(lockRes.rows[0]?.locked);
+
+    if (!locked) {
+      emit(
+        makeEvent({
+          type: "node_start",
+          node: "concurrent_lock_wait",
+          title: "Alur Audit Sedang Berjalan",
+          message:
+            "Koneksi SSE lain sedang mengeksekusi Settlement Batch ini. Menghindari eksekusi ganda.",
+          badges: [{ label: "In Progress", tone: "amber" }],
+          payload: { batch_id: batchId, status },
+        })
+      );
+      const latestRes = await pool.query(
+        `SELECT id, status, total_orders, gross_revenue_idr, detected_leakage_idr
+         FROM settlement_batches
+         WHERE id = $1
+         LIMIT 1`,
+        [batchId]
+      );
+      const latestRow = latestRes.rows[0];
+      const latestStatus = String(latestRow?.status ?? status);
+      if (
+        latestRow &&
+        (latestStatus === "WAITING_HITL" || latestStatus === "COMPLETED")
+      ) {
+        await emitRestoredBatchState(pool, latestRow, emit);
+        return {};
+      }
+      emit(
+        makeEvent({
+          type: "done",
+          message:
+            "Audit sedang diproses oleh permintaan aktif lain. Silakan muat ulang sebentar lagi.",
+          payload: { batch_id: batchId, status: latestStatus, lock_busy: true },
+        })
+      );
+      return {};
+    }
+
+    // Re-check status after acquiring lock in case another worker just finished.
+    const postLockRes = await pool.query(
+      `SELECT id, status, total_orders, gross_revenue_idr, detected_leakage_idr
+       FROM settlement_batches
+       WHERE id = $1
+       LIMIT 1`,
+      [batchId]
+    );
+    const postLockRow = postLockRes.rows[0];
+    const postLockStatus = String(postLockRow?.status ?? status);
+    if (
+      postLockRow &&
+      (postLockStatus === "WAITING_HITL" || postLockStatus === "COMPLETED")
+    ) {
+      await emitRestoredBatchState(pool, postLockRow, emit);
+      return {};
+    }
+
+    // Fresh PROCESSING batch — run LangGraph.js through Gate 1 interrupt
+    emit(
+      makeEvent({
+        type: "node_start",
+        node: "ingest_and_normalize_node",
+        title: "1. Ingest & Schema-Drift Normalizer",
+        message: "Memeriksa sidik jari SHA-256 header dan normalisasi transaksi di Neon…",
+      })
+    );
+
     const graph = getCompiledGraph();
     const config = { configurable: { thread_id: threadId } };
     let emittedInterrupt = false;
@@ -1139,6 +1285,13 @@ export async function runAuditPipelineWithEvents(
         payload: { batch_id: batchId },
       })
     );
+  } finally {
+    if (locked) {
+      await lockClient
+        .query(`SELECT pg_advisory_unlock(hashtext($1))`, [threadId])
+        .catch(() => undefined);
+    }
+    lockClient.release();
   }
 
   return {};

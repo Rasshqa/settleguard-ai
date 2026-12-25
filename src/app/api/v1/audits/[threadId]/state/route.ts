@@ -1,22 +1,18 @@
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db/pool";
 import {
-  stripIngestContext,
   type AuditFinding,
   type DeterministicSummary,
   type HitlApproval,
   type SettlementBatch,
   type SettlementTransaction,
   type SkuPriceUpdate,
-  type TaxStatus,
+  stripIngestContext,
 } from "@/lib/domain/types";
+import { evaluateTaxThresholdRadar } from "@/lib/rules/audit-rules";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const PMK37_THRESHOLD_IDR = 500_000_000;
-const PMK37_APPROACHING_IDR = 400_000_000;
-const PPH22_BPS = 50; // 0.5% = 50 bps
 
 function toInt(value: unknown, fallback: number = 0): number {
   const num = Number(value);
@@ -35,29 +31,6 @@ function toIsoTimestamp(value: unknown): string {
     return value.toISOString();
   }
   return String(value ?? new Date().toISOString());
-}
-
-function computeTaxRadar(
-  ytdPriorRevenueIdr: number,
-  batchGrossRevenueIdr: number
-): {
-  ytd_total_revenue_idr: number;
-  tax_status: TaxStatus;
-  estimated_pph22_idr: number;
-} {
-  const ytd_total_revenue_idr = ytdPriorRevenueIdr + batchGrossRevenueIdr;
-  let tax_status: TaxStatus = "SAFE";
-  let estimated_pph22_idr = 0;
-
-  if (ytd_total_revenue_idr > PMK37_THRESHOLD_IDR) {
-    tax_status = "EXCEEDED_THRESHOLD";
-    const excess = ytd_total_revenue_idr - PMK37_THRESHOLD_IDR;
-    estimated_pph22_idr = Math.floor((excess * PPH22_BPS) / 10000);
-  } else if (ytd_total_revenue_idr >= PMK37_APPROACHING_IDR) {
-    tax_status = "APPROACHING_THRESHOLD";
-  }
-
-  return { ytd_total_revenue_idr, tax_status, estimated_pph22_idr };
 }
 
 export async function GET(
@@ -278,7 +251,7 @@ export async function GET(
         }
       }
 
-      const taxRadar = computeTaxRadar(
+      const taxRadar = evaluateTaxThresholdRadar(
         storeContext.ytd_prior_revenue_idr,
         batch.gross_revenue_idr
       );

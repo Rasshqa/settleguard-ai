@@ -63,7 +63,7 @@ export const SettleGuardState = Annotation.Root({
     ├─ Rule 1: Permen UMKM 3/2026 (Shopee 800->400 bps, TikTok 650->325 bps)
     ├─ Rule 2: Retur COD (expected admin = 0, expected shipping = 0)
     ├─ Rule 3: Shipping Forensics (Gemini 2.5 Flash Vision + Biteship Sandbox 4s timeout / local_fallback)
-    ├─ Rule 4: PMK 37/2025 Tax Threshold Radar (ytd_prior + batch.gross vs Rp500.000.000; PPh 22 = 5 bps kelebihan)
+    ├─ Rule 4: PMK 37/2025 Tax Threshold Radar (ytd_prior + batch.gross vs Rp500.000.000; PPh 22 = 0,5% = 50 bps kelebihan)
     └─ Rule 5: SKU Margin Erosion (< 1500 bps -> rekomendasi harga dibulatkan ke atas kelipatan Rp500)
    │
    ▼

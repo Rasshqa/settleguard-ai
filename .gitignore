@@ -1,0 +1,17 @@
+# Local agent planning & scratch artifacts (keep public repo clean for judges)
+.scratch/
+.worktrees/
+
+# Dependencies & build outputs
+node_modules/
+.next/
+out/
+coverage/
+
+# Environment variables
+.env*
+!.env.example
+
+# OS & logs
+.DS_Store
+*.log

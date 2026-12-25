@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Store,
 } from "lucide-react";
+import { AuditTrailTab } from "@/components/workspace/AuditTrailTab";
 import { getPool } from "@/lib/db/pool";
 import {
   formatBpsPercent,
@@ -318,6 +319,8 @@ export default async function WorkspaceBatchPage(context: {
             </div>
           )}
         </section>
+
+        <AuditTrailTab batchId={String(batch.id)} />
       </main>
     </div>
   );

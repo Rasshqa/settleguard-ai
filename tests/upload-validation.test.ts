@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CANONICAL_HEADERS,
@@ -119,6 +121,32 @@ describe("Demo bundle invariants", () => {
         expect(row).toHaveProperty(h);
       }
     }
+  });
+
+  it("data/demo CSV bundles exist on disk and match canonical and schema-drift invariants", () => {
+    const standardPath = path.resolve(process.cwd(), "data/demo/demo-standard.csv");
+    const driftPath = path.resolve(process.cwd(), "data/demo/demo-schema-drift.csv");
+
+    const standardParsed = parseSpreadsheetBuffer(
+      "demo-standard.csv",
+      fs.readFileSync(standardPath)
+    );
+    expect(standardParsed.is_canonical).toBe(true);
+    expect(standardParsed.header_hash).toBe(CANONICAL_HEADER_HASH);
+    expect(standardParsed.rows).toHaveLength(25);
+    const standardGross = standardParsed.rows.reduce(
+      (sum, row) => sum + parseIntegerIdr(row.gross_amount_idr, 0),
+      0
+    );
+    expect(standardGross).toBe(38_000_000);
+
+    const driftParsed = parseSpreadsheetBuffer(
+      "demo-schema-drift.csv",
+      fs.readFileSync(driftPath)
+    );
+    expect(driftParsed.is_canonical).toBe(false);
+    expect(driftParsed.header_hash).toBe(SCHEMA_DRIFT_HEADER_HASH);
+    expect(driftParsed.rows).toHaveLength(12);
   });
 });
 

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
+import { appendAuditChainLog } from "@/lib/audit/hash-chain";
 import { getPool } from "@/lib/db/pool";
 import {
   CANONICAL_HEADERS,
@@ -161,6 +162,8 @@ export async function POST(request: Request) {
     let normalizedTxs: SettlementTransactionInput[] = [];
     let totalOrders = 0;
     let grossRevenueIdr = 0;
+    let evidenceImagesCount = 0;
+    let canonicalReady = false;
 
     if (contentType.includes("application/json")) {
       let body: unknown;
@@ -182,7 +185,7 @@ export async function POST(request: Request) {
       presetType = parsed.data.preset;
 
       if (presetType === "standard") {
-        fileName = "demo-standard-shopee-tiktok.csv";
+        fileName = "demo-standard.csv";
         marketplace = "mixed";
         normalizedTxs = STANDARD_DEMO_TRANSACTIONS;
         totalOrders = normalizedTxs.length;
@@ -190,6 +193,8 @@ export async function POST(request: Request) {
           (sum, tx) => sum + tx.gross_amount_idr,
           0
         );
+        evidenceImagesCount = STANDARD_EVIDENCE_REFS.length;
+        canonicalReady = true;
         storedContext = {
           ...storeContext,
           _ingest: {
@@ -200,13 +205,15 @@ export async function POST(request: Request) {
           },
         };
       } else {
-        fileName = "demo-schema-drift-id.csv";
+        fileName = "demo-schema-drift.csv";
         marketplace = "mixed";
         totalOrders = SCHEMA_DRIFT_DEMO_ROWS.length;
         grossRevenueIdr = SCHEMA_DRIFT_DEMO_ROWS.reduce((sum, row) => {
           const val = Number(row["Omzet Bruto"] ?? 0);
           return sum + (Number.isFinite(val) ? Math.trunc(val) : 0);
         }, 0);
+        evidenceImagesCount = 0;
+        canonicalReady = false;
         storedContext = {
           ...storeContext,
           _ingest: {
@@ -302,6 +309,9 @@ export async function POST(request: Request) {
         grossRevenueIdr = 0;
       }
 
+      evidenceImagesCount = evidenceImages.length;
+      canonicalReady = parsedSheet.is_canonical;
+
       storedContext = {
         ...storeContext,
         _ingest: {
@@ -348,6 +358,26 @@ export async function POST(request: Request) {
       if (normalizedTxs.length > 0) {
         await insertTransactions(client, batchId, normalizedTxs);
       }
+
+      await appendAuditChainLog(
+        batchId,
+        "DETERMINISTIC_TOOL",
+        "BATCH_CREATED",
+        {
+          batch_id: batchId,
+          thread_id: threadId,
+          preset_type: presetType,
+          file_name: fileName,
+          marketplace,
+          total_orders: totalOrders,
+          gross_revenue_idr: grossRevenueIdr,
+          cogs_estimated_count: normalizedTxs.filter((tx) => tx.cogs_estimated)
+            .length,
+          evidence_images_count: evidenceImagesCount,
+          canonical_ready: canonicalReady,
+        },
+        client
+      );
 
       await client.query("COMMIT");
     } catch (error) {

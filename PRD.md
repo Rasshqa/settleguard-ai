@@ -44,13 +44,13 @@ Begitu *Neuro-Symbolic Verifier* lolos, ketiga draf disimpan sekaligus ke databa
 ---
 
 ## 4. Rencana Kerja & Sprint 12 Hari (25 Des 2026 – 6 Jan 2027)
-**Komposisi Tim:** 1 Full-Stack AI Engineer (Dev) + 2 Product, Research, & Creative Specialists (Non-Dev A & Non-Dev B). Implementasi teknis dipecah ke **9 tiket vertikal** (`.scratch/settleguard-mvp/issues/01..09`).
+**Komposisi Tim:** 1 Full-Stack AI Engineer (Dev) + 2 Product, Research, & Creative Specialists (Non-Dev A & Non-Dev B). Implementasi teknis dipecah ke **6 tiket vertikal** (`.scratch/settleguard-mvp/issues/01..06`).
 
 | Hari | Tanggal | Fokus Dev (1 Orang — Full-Stack Next.js) | Fokus Non-Dev A & B (2 Orang) |
 | :--- | :--- | :--- | :--- |
-| **H1–H2** | 25–26 Des | Tiket 01–03: Setup Next.js 15 + Neon DDL + built-in synthetic demo, Schema-Drift Normalizer + 5 Aturan Audit + Vitest, Per-batch Hash Chain + Vitest. | Audit/sempurnakan dataset sintetis (CSV & 3 gambar bukti resi/timbangan) & riset kutipan IEEE untuk Proposal. |
-| **H3–H5** | 27–29 Des | Tiket 04–06: LangGraph.js + `PostgresSaver` + 2-Layer Verifier + 2-Phase SSE + Live Console, Gate 1 & 2 (`pdf-lib` + idempotency + Vitest), Gate 3 (`sku_price_updates` + CSV export). | Draft Proposal Teknis Bab B, C, E, F (Latar Belakang, Solusi, Rencana, Dampak) + Surat Pernyataan Orisinalitas. |
-| **H6–H8** | 30 Des – 1 Jan | Tiket 07–08: Dual-Pane Workspace + Tax Radar + Ultra-Light 3D Core (2D fallback), Landing Page Storytelling (Cream/Lime/Charcoal, Framer Motion). | Desain **Poster Karya 4:5** (`1080x1350 px`) senada + lengkapi Diagram Arsitektur & ERD (Next.js + LangGraph.js + Neon) untuk Proposal Bab D. |
-| **H9–H10** | 2–3 Jan | Tiket 09: Deploy produksi Vercel + Neon, rate limit & fallback test, semua 4 suite Vitest hijau, tombol *1-Click Demo* & *Schema-Drift Demo*. | Finalisasi format Proposal (Times New Roman 12, margin 4-3-3-3), ambil 3–6 *screenshot* aplikasi live untuk Lampiran Proposal. |
+| **H1–H2** | 25–26 Des | Tiket 01–02: Setup Next.js 15 + Neon DDL + built-in synthetic demo + Per-batch Hash Chain & Vitest, Schema-Drift Normalizer + 5 Aturan Audit & Vitest. | Audit/sempurnakan dataset sintetis (CSV & 3 gambar bukti resi/timbangan) & riset kutipan IEEE untuk Proposal. |
+| **H3–H5** | 27–29 Des | Tiket 03–04: LangGraph.js + `PostgresSaver` + 2-Layer Verifier + 2-Phase SSE + Live Console, seluruh 3 Gerbang HITL (`pdf-lib`, `sku_price_updates`, CSV export, idempotency & Vitest). | Draft Proposal Teknis Bab B, C, E, F (Latar Belakang, Solusi, Rencana, Dampak) + Surat Pernyataan Orisinalitas. |
+| **H6–H8** | 30 Des – 1 Jan | Tiket 05: Landing Page Storytelling (Cream/Lime/Charcoal, Framer Motion, 0 Three.js) + Dual-Pane Workspace + Tax Radar + Ultra-Light 3D Core (2D fallback). | Desain **Poster Karya 4:5** (`1080x1350 px`) senada + lengkapi Diagram Arsitektur & ERD (Next.js + LangGraph.js + Neon) untuk Proposal Bab D. |
+| **H9–H10** | 2–3 Jan | Tiket 06: Deploy produksi Vercel + Neon, rate limit & fallback test, semua 4 suite Vitest hijau, tombol *1-Click Demo* & *Schema-Drift Demo*. | Finalisasi format Proposal (Times New Roman 12, margin 4-3-3-3), ambil 3–6 *screenshot* aplikasi live untuk Lampiran Proposal. |
 | **H11** | 4 Jan | Freeze fitur, rapikan `README.md` (9 poin wajib) & pastikan repo GitHub Public bersih (tanpa `.scratch/` atau `.env`). | Rekam **Video Demonstrasi 1-Take** (2 menit 15 detik, 1080p) + buat QR Code Poster yang mengarah ke Live URL tanpa login. |
 | **H12** | 5–6 Jan | *Smoke test* penuh desktop & mobile + refresh mid-HITL + verifikasi hash chain & siapkan data cadangan. | **Submit seluruh berkas ke Dashboard Peserta maksimal 6 Jan 2027 pukul 20:00 WIB** (buffer 4 jam sebelum lock 23:59 WIB). |

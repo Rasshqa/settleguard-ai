@@ -21,17 +21,26 @@ import {
 import {
   formatBpsPercent,
   formatRupiah,
+  type AuditFinding,
   type BatchStatus,
   type GateType,
   type HitlApproval,
   type HitlDecision,
+  type SkuPriceUpdate,
   type StoreContext,
 } from "@/lib/domain/types";
+import {
+  DEFAULT_TARGET_MARGIN_BPS,
+  SHOPEE_DISCOUNTED_ADMIN_BPS,
+  computeProjectedMarginBps,
+} from "@/lib/rules/audit-rules";
 
 export interface HitlReviewDrawerProps {
   approvals: HitlApproval[];
   storeContext: StoreContext;
   batchStatus: BatchStatus;
+  findings?: AuditFinding[];
+  skuPriceUpdates?: SkuPriceUpdate[];
 }
 
 type ResolvableDecision = "APPROVED" | "EDITED" | "REJECTED";
@@ -81,7 +90,7 @@ const GATE_META: Record<
     label: "SKU Price Update",
     shortLabel: "Gate 3 · Pricing",
     regulation: "Target Margin Lantai 15%",
-    downloadLabel: "Export CSV (Ticket 06)",
+    downloadLabel: "Export CSV Price Update",
     Icon: Tag,
   },
 };
@@ -175,10 +184,48 @@ function getInitialNarrative(approval: HitlApproval): string {
   return typeof payload.narrative_text === "string" ? payload.narrative_text : "";
 }
 
+function getInitialSkuPrices(
+  approval: HitlApproval,
+  persistedUpdates: SkuPriceUpdate[]
+): Record<string, string> {
+  const prices: Record<string, string> = {};
+  if (
+    approval.gate_type === "GATE_3_SKU_PRICING" &&
+    persistedUpdates.length > 0 &&
+    (approval.decision === "APPROVED" || approval.decision === "EDITED")
+  ) {
+    for (const row of persistedUpdates) {
+      prices[row.sku_code] = String(row.approved_price_idr);
+    }
+    return prices;
+  }
+
+  const payload = asObject(approval.final_payload ?? approval.proposed_payload);
+  const savedMap = asObject(payload.sku_prices);
+  const structured = asObject(payload.structured_numbers);
+  const skuItems = Array.isArray(structured.sku_items)
+    ? (structured.sku_items as Array<Record<string, unknown>>)
+    : [];
+
+  for (const item of skuItems) {
+    const code = String(item.sku_code ?? "").trim();
+    if (!code) continue;
+    const savedVal = savedMap[code];
+    const initialInt =
+      typeof savedVal === "number" && Number.isFinite(savedVal)
+        ? Math.trunc(savedVal)
+        : asInt(item.recommended_price_idr);
+    prices[code] = String(initialInt);
+  }
+  return prices;
+}
+
 export function HitlReviewDrawer({
   approvals,
   storeContext,
   batchStatus,
+  findings = [],
+  skuPriceUpdates = [],
 }: HitlReviewDrawerProps) {
   const router = useRouter();
   const [selectedGate, setSelectedGate] = useState<GateType | null>(null);
@@ -189,6 +236,7 @@ export function HitlReviewDrawer({
     owner_name: storeContext.owner_name,
     address: storeContext.address,
   });
+  const [skuPriceInputs, setSkuPriceInputs] = useState<Record<string, string>>({});
   const [reviewerNote, setReviewerNote] = useState("");
   const [submittingDecision, setSubmittingDecision] =
     useState<ResolvableDecision | null>(null);
@@ -197,6 +245,35 @@ export function HitlReviewDrawer({
 
   // Cache Idempotency-Key per action attempt so rapid double-clicks reuse the exact same key.
   const idempotencyRef = useRef<{ signature: string; key: string } | null>(null);
+
+  const skuCostMetaByCode = useMemo(() => {
+    const map = new Map<
+      string,
+      { avg_admin_bps: number; avg_unit_shipping_idr: number; target_margin_bps: number }
+    >();
+    for (const f of findings) {
+      if (f.finding_type !== "MARGIN_EROSION") continue;
+      const details = asObject(f.details);
+      const code = String(details.sku_code ?? "").trim();
+      if (!code) continue;
+      map.set(code, {
+        avg_admin_bps: Math.max(
+          0,
+          asInt(details.avg_admin_bps ?? SHOPEE_DISCOUNTED_ADMIN_BPS)
+        ),
+        avg_unit_shipping_idr: Math.max(0, asInt(details.avg_unit_shipping_idr)),
+        target_margin_bps: Math.max(
+          0,
+          asInt(
+            details.target_margin_bps ??
+              storeContext.target_margin_bps ??
+              DEFAULT_TARGET_MARGIN_BPS
+          )
+        ),
+      });
+    }
+    return map;
+  }, [findings, storeContext.target_margin_bps]);
 
   const orderedApprovals = useMemo(() => {
     const byGate = new Map<GateType, HitlApproval>();
@@ -213,16 +290,26 @@ export function HitlReviewDrawer({
     return orderedApprovals.find((a) => a.gate_type === selectedGate) ?? null;
   }, [orderedApprovals, selectedGate]);
 
+  const activeGate3PersistedUpdates = useMemo(() => {
+    if (!activeApproval || activeApproval.gate_type !== "GATE_3_SKU_PRICING") {
+      return [];
+    }
+    return skuPriceUpdates.filter((u) => u.approval_id === activeApproval.id);
+  }, [activeApproval, skuPriceUpdates]);
+
   // Seed editor fields when opening a gate drawer.
   useEffect(() => {
     if (!activeApproval) return;
     setNarrative(getInitialNarrative(activeApproval));
     setStoreProfile(getInitialStoreProfile(activeApproval, storeContext));
+    setSkuPriceInputs(
+      getInitialSkuPrices(activeApproval, activeGate3PersistedUpdates)
+    );
     setReviewerNote(activeApproval.reviewer_note ?? "");
     setErrorMsg(null);
     setSuccessMsg(null);
     idempotencyRef.current = null;
-  }, [activeApproval, storeContext]);
+  }, [activeApproval, storeContext, activeGate3PersistedUpdates]);
 
   // Close on Escape key.
   useEffect(() => {
@@ -243,9 +330,22 @@ export function HitlReviewDrawer({
     ? getInitialStoreProfile(activeApproval, storeContext)
     : null;
 
+  const activeBaselineSkuPrices = useMemo(() => {
+    if (!activeApproval || activeApproval.gate_type !== "GATE_3_SKU_PRICING") {
+      return {};
+    }
+    return getInitialSkuPrices(activeApproval, activeGate3PersistedUpdates);
+  }, [activeApproval, activeGate3PersistedUpdates]);
+
   const isDirty = useMemo(() => {
     if (!activeApproval || activeApproval.decision !== "ACTIVE_PENDING") {
       return false;
+    }
+    if (activeApproval.gate_type === "GATE_3_SKU_PRICING") {
+      const codes = Object.keys(activeBaselineSkuPrices);
+      return codes.some(
+        (code) => (skuPriceInputs[code] ?? "").trim() !== activeBaselineSkuPrices[code]
+      );
     }
     if (narrative.trim() !== activeBaselineNarrative.trim()) {
       return true;
@@ -266,6 +366,8 @@ export function HitlReviewDrawer({
     activeBaselineNarrative,
     storeProfile,
     activeBaselineProfile,
+    skuPriceInputs,
+    activeBaselineSkuPrices,
   ]);
 
   async function handleResolve(decision: ResolvableDecision) {
@@ -273,22 +375,46 @@ export function HitlReviewDrawer({
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    const editedPayload: Record<string, unknown> | undefined =
-      decision === "EDITED"
-        ? activeApproval.gate_type === "GATE_2_TAX_PMK37"
-          ? {
-              narrative_text: narrative.trim(),
-              store_profile: {
-                store_name: storeProfile.store_name.trim(),
-                fictional_npwp: storeProfile.fictional_npwp.trim(),
-                owner_name: storeProfile.owner_name.trim(),
-                address: storeProfile.address.trim(),
-              },
-            }
-          : {
-              narrative_text: narrative.trim(),
-            }
-        : undefined;
+    let editedPayload: Record<string, unknown> | undefined;
+    if (decision === "EDITED") {
+      if (activeApproval.gate_type === "GATE_2_TAX_PMK37") {
+        editedPayload = {
+          narrative_text: narrative.trim(),
+          store_profile: {
+            store_name: storeProfile.store_name.trim(),
+            fictional_npwp: storeProfile.fictional_npwp.trim(),
+            owner_name: storeProfile.owner_name.trim(),
+            address: storeProfile.address.trim(),
+          },
+        };
+      } else if (activeApproval.gate_type === "GATE_3_SKU_PRICING") {
+        const skuPrices: Record<string, number> = {};
+        const payloadObj = asObject(activeApproval.proposed_payload);
+        const structObj = asObject(payloadObj.structured_numbers);
+        const items = Array.isArray(structObj.sku_items)
+          ? (structObj.sku_items as Array<Record<string, unknown>>)
+          : [];
+
+        for (const item of items) {
+          const code = String(item.sku_code ?? "").trim();
+          if (!code) continue;
+          const rawVal = (skuPriceInputs[code] ?? "").trim();
+          const parsed = Number(rawVal);
+          if (!rawVal || !Number.isSafeInteger(parsed) || parsed <= 0) {
+            setErrorMsg(
+              `Harga SKU "${code}" harus berupa bilangan bulat positif Rupiah.`
+            );
+            return;
+          }
+          skuPrices[code] = parsed;
+        }
+        editedPayload = { sku_prices: skuPrices };
+      } else {
+        editedPayload = {
+          narrative_text: narrative.trim(),
+        };
+      }
+    }
 
     const requestBody = {
       decision,
@@ -329,23 +455,28 @@ export function HitlReviewDrawer({
         throw new Error(data?.error || "Gagal menyimpan keputusan HITL Gate.");
       }
 
+      const artifactLabel =
+        activeApproval.gate_type === "GATE_3_SKU_PRICING" ? "CSV" : "PDF";
+
       if (decision === "REJECTED") {
         setSuccessMsg(
           data.idempotent_replay
             ? "Keputusan penolakan sudah tercatat sebelumnya (idempotent replay)."
-            : "Gate ditolak & dilewati. Alur otomatis berlanjut ke gate berikutnya."
+            : activeApproval.gate_type === "GATE_3_SKU_PRICING"
+              ? "Gate 3 ditolak tanpa mengubah harga SKU. Settlement Batch ditandai selesai."
+              : "Gate ditolak & dilewati. Alur otomatis berlanjut ke gate berikutnya."
         );
       } else if (decision === "EDITED") {
         setSuccessMsg(
           data.idempotent_replay
             ? "Perubahan sudah tersimpan sebelumnya (idempotent replay)."
-            : "Edit disimpan, diff tercatat di Audit Chain, dan PDF siap diunduh."
+            : `Edit disimpan, diff tercatat di Audit Chain, dan ${artifactLabel} siap diunduh.`
         );
       } else {
         setSuccessMsg(
           data.idempotent_replay
             ? "Gate sudah disetujui sebelumnya (idempotent replay)."
-            : "Gate disetujui & dokumen PDF siap diunduh dari Neon."
+            : `Gate disetujui & dokumen ${artifactLabel} siap diunduh dari Neon.`
         );
       }
 
@@ -370,6 +501,15 @@ export function HitlReviewDrawer({
     if (approval.gate_type === "GATE_2_TAX_PMK37") {
       return `YTD: ${formatRupiah(asInt(nums.ytd_total_revenue_idr))}`;
     }
+    const savedCount = skuPriceUpdates.filter(
+      (u) => u.approval_id === approval.id
+    ).length;
+    if (
+      savedCount > 0 &&
+      (approval.decision === "APPROVED" || approval.decision === "EDITED")
+    ) {
+      return `${savedCount} SKU tersimpan`;
+    }
     return `${asInt(nums.eroded_sku_count)} SKU tererosi`;
   }
 
@@ -393,10 +533,7 @@ export function HitlReviewDrawer({
   const activeDiffEntries = activeApproval?.human_override_diff
     ? Object.entries(activeApproval.human_override_diff)
     : [];
-  const canActOnGate =
-    activeApproval?.decision === "ACTIVE_PENDING" &&
-    (activeApproval.gate_type === "GATE_1_DISPUTE" ||
-      activeApproval.gate_type === "GATE_2_TAX_PMK37");
+  const canActOnGate = activeApproval?.decision === "ACTIVE_PENDING";
 
   return (
     <section
@@ -433,8 +570,6 @@ export function HitlReviewDrawer({
             const Icon = meta.Icon;
             const BadgeIcon = badge.Icon;
             const showDownload =
-              (approval.gate_type === "GATE_1_DISPUTE" ||
-                approval.gate_type === "GATE_2_TAX_PMK37") &&
               (approval.decision === "APPROVED" ||
                 approval.decision === "EDITED") &&
               Boolean(approval.generated_artifact_url);
@@ -487,9 +622,7 @@ export function HitlReviewDrawer({
                     }`}
                   >
                     {approval.decision === "ACTIVE_PENDING"
-                      ? approval.gate_type === "GATE_3_SKU_PRICING"
-                        ? "Pratinjau Gate 3"
-                        : "Review & Eksekusi"
+                      ? "Review & Eksekusi"
                       : approval.decision === "QUEUED_PENDING"
                         ? "Pratinjau Draf"
                         : "Lihat Detail"}
@@ -847,75 +980,202 @@ export function HitlReviewDrawer({
                 </>
               )}
 
-              {/* Gate 3 Preview (Ticket 06 delivers interactive pricing editor + CSV export) */}
+              {/* Gate 3 Interactive SKU Margin Pricing Editor */}
               {activeApproval.gate_type === "GATE_3_SKU_PRICING" && (
                 <div className="space-y-4">
-                  <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900">
-                    Editor interaktif harga SKU &amp; ekspor CSV tersedia pada{" "}
-                    <strong>Ticket 06</strong>. Draf terverifikasi berikut ditampilkan dalam mode pratinjau.
-                  </div>
-
-                  <div className="rounded-2xl bg-white border border-border-soft overflow-hidden">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs border-collapse">
-                        <thead className="bg-cream-soft text-muted">
-                          <tr>
-                            <th className="py-2 px-3 font-semibold">SKU</th>
-                            <th className="py-2 px-3 font-semibold text-right">
-                              Saat Ini
-                            </th>
-                            <th className="py-2 px-3 font-semibold text-right">
-                              Margin
-                            </th>
-                            <th className="py-2 px-3 font-semibold text-right">
-                              Rekomendasi
-                            </th>
-                            <th className="py-2 px-3 font-semibold text-right">
-                              Proyeksi
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border-soft font-mono tabular-nums">
-                          {activeSkuItems.length === 0 ? (
-                            <tr>
-                              <td
-                                colSpan={5}
-                                className="py-4 px-3 text-center font-sans text-muted"
-                              >
-                                Tidak ada SKU tererosi pada batch ini.
-                              </td>
-                            </tr>
-                          ) : (
-                            activeSkuItems.map((item, idx) => (
-                              <tr key={`${String(item.sku_code)}-${idx}`}>
-                                <td className="py-2 px-3 font-semibold text-ink">
-                                  {String(item.sku_code)}
-                                </td>
-                                <td className="py-2 px-3 text-right">
-                                  {formatRupiah(asInt(item.current_price_idr))}
-                                </td>
-                                <td className="py-2 px-3 text-right text-rose-700">
-                                  {formatBpsPercent(
-                                    asInt(item.current_margin_bps)
-                                  )}
-                                </td>
-                                <td className="py-2 px-3 text-right font-bold text-ink">
-                                  {formatRupiah(
-                                    asInt(item.recommended_price_idr)
-                                  )}
-                                </td>
-                                <td className="py-2 px-3 text-right text-emerald-700">
-                                  {formatBpsPercent(
-                                    asInt(item.projected_margin_bps)
-                                  )}
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-ink">
+                      Editor Harga SKU &amp; Simulasi Margin (Integer Rupiah)
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center rounded-full bg-cream-soft border border-border-soft px-2.5 py-0.5 text-[11px] font-mono text-charcoal">
+                        Target:{" "}
+                        {formatBpsPercent(
+                          storeContext.target_margin_bps ??
+                            DEFAULT_TARGET_MARGIN_BPS
+                        )}
+                      </span>
+                      {activeGate3PersistedUpdates.length > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                          <CheckCircle2 className="w-3 h-3" />
+                          Tersimpan di Neon ({activeGate3PersistedUpdates.length}{" "}
+                          SKU)
+                        </span>
+                      )}
+                      {isDirty && (
+                        <span className="text-[11px] font-semibold text-sky-700">
+                          Ada perubahan harga
+                        </span>
+                      )}
                     </div>
                   </div>
+
+                  {activeSkuItems.length === 0 ? (
+                    <div className="rounded-2xl bg-white border border-border-soft p-5 text-center text-xs text-muted">
+                      Tidak ada SKU tererosi pada batch ini. Setujui untuk menandai Settlement Batch selesai.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {activeSkuItems.map((item, idx) => {
+                        const skuCode = String(item.sku_code ?? "");
+                        const currentPriceIdr = asInt(item.current_price_idr);
+                        const cogsIdr = asInt(item.cogs_idr);
+                        const currentMarginBps = asInt(item.current_margin_bps);
+                        const recommendedPriceIdr = asInt(
+                          item.recommended_price_idr
+                        );
+
+                        const persisted = activeGate3PersistedUpdates.find(
+                          (u) => u.sku_code === skuCode
+                        );
+                        const meta = skuCostMetaByCode.get(skuCode);
+                        const avgAdminBps =
+                          meta?.avg_admin_bps ?? SHOPEE_DISCOUNTED_ADMIN_BPS;
+                        const avgUnitShippingIdr =
+                          meta?.avg_unit_shipping_idr ?? 0;
+                        const targetMarginBps =
+                          meta?.target_margin_bps ??
+                          storeContext.target_margin_bps ??
+                          DEFAULT_TARGET_MARGIN_BPS;
+
+                        const rawInput =
+                          skuPriceInputs[skuCode] ??
+                          String(
+                            persisted?.approved_price_idr ?? recommendedPriceIdr
+                          );
+                        const parsedPrice = Number(rawInput);
+                        const isValidPrice =
+                          rawInput.trim() !== "" &&
+                          Number.isSafeInteger(parsedPrice) &&
+                          parsedPrice > 0;
+
+                        const effectivePrice = persisted
+                          ? persisted.approved_price_idr
+                          : isValidPrice
+                            ? parsedPrice
+                            : recommendedPriceIdr;
+
+                        const liveProjectedMarginBps = persisted
+                          ? persisted.projected_margin_bps
+                          : isValidPrice
+                            ? computeProjectedMarginBps(
+                                parsedPrice,
+                                cogsIdr,
+                                avgAdminBps,
+                                avgUnitShippingIdr
+                              )
+                            : asInt(item.projected_margin_bps);
+
+                        const marginBadgeClass =
+                          liveProjectedMarginBps >= targetMarginBps
+                            ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                            : liveProjectedMarginBps >= 0
+                              ? "bg-amber-50 text-amber-900 border-amber-200"
+                              : "bg-rose-50 text-rose-800 border-rose-200";
+
+                        const deltaIdr = effectivePrice - currentPriceIdr;
+
+                        return (
+                          <div
+                            key={`${skuCode}-${idx}`}
+                            className="rounded-2xl bg-white border border-border-soft p-4 space-y-3"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <div className="font-mono text-sm font-bold text-ink">
+                                  {skuCode}
+                                </div>
+                                <div className="text-[11px] text-muted font-mono tabular-nums">
+                                  Admin {formatBpsPercent(avgAdminBps)} · Ongkir{" "}
+                                  {formatRupiah(avgUnitShippingIdr)}
+                                </div>
+                              </div>
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-mono font-bold tabular-nums ${marginBadgeClass}`}
+                              >
+                                Proyeksi:{" "}
+                                {formatBpsPercent(liveProjectedMarginBps)}
+                              </span>
+                            </div>
+
+                            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
+                              <div className="rounded-xl bg-cream/70 px-2.5 py-1.5">
+                                <dt className="font-sans text-muted">Saat Ini</dt>
+                                <dd className="font-semibold text-ink">
+                                  {formatRupiah(currentPriceIdr)}
+                                </dd>
+                              </div>
+                              <div className="rounded-xl bg-cream/70 px-2.5 py-1.5">
+                                <dt className="font-sans text-muted">HPP / COGS</dt>
+                                <dd className="font-semibold text-ink">
+                                  {formatRupiah(cogsIdr)}
+                                </dd>
+                              </div>
+                              <div className="rounded-xl bg-cream/70 px-2.5 py-1.5">
+                                <dt className="font-sans text-muted">Margin Lama</dt>
+                                <dd className="font-bold text-rose-700">
+                                  {formatBpsPercent(currentMarginBps)}
+                                </dd>
+                              </div>
+                              <div className="rounded-xl bg-cream/70 px-2.5 py-1.5">
+                                <dt className="font-sans text-muted">Rekomendasi</dt>
+                                <dd className="font-bold text-charcoal">
+                                  {formatRupiah(recommendedPriceIdr)}
+                                </dd>
+                              </div>
+                            </dl>
+
+                            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pt-1">
+                              <div className="flex-1 space-y-1">
+                                <label
+                                  htmlFor={`sku-price-${idx}`}
+                                  className="block text-[11px] font-semibold text-muted"
+                                >
+                                  Approved Price (Rp)
+                                </label>
+                                <input
+                                  id={`sku-price-${idx}`}
+                                  type="number"
+                                  min={1}
+                                  step={500}
+                                  value={rawInput}
+                                  readOnly={!canActOnGate}
+                                  onChange={(e) =>
+                                    setSkuPriceInputs((prev) => ({
+                                      ...prev,
+                                      [skuCode]: e.target.value,
+                                    }))
+                                  }
+                                  className={`w-full min-h-[40px] rounded-xl border px-3 font-mono text-sm font-bold tabular-nums text-ink focus:outline-none focus:ring-2 focus:ring-charcoal/20 ${
+                                    canActOnGate
+                                      ? isValidPrice
+                                        ? "bg-white border-border-soft"
+                                        : "bg-rose-50 border-rose-300"
+                                      : "bg-cream-soft/70 border-border-soft text-charcoal"
+                                  }`}
+                                />
+                              </div>
+                              <div className="rounded-xl bg-cream-soft px-3 py-2 text-right font-mono text-xs tabular-nums shrink-0 min-h-[40px] flex flex-col justify-center">
+                                <span className="font-sans text-[10px] text-muted">
+                                  Delta Harga
+                                </span>
+                                <span
+                                  className={`font-bold ${
+                                    deltaIdr >= 0
+                                      ? "text-emerald-700"
+                                      : "text-rose-700"
+                                  }`}
+                                >
+                                  {deltaIdr >= 0 ? "+" : ""}
+                                  {formatRupiah(deltaIdr)}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1028,7 +1288,9 @@ export function HitlReviewDrawer({
               {!canActOnGate && !activeDownloadUrl && (
                 <div className="text-xs text-muted text-center py-1">
                   {activeApproval.decision === "REJECTED"
-                    ? "Gate ini ditolak sehingga dokumen PDF tidak dihasilkan."
+                    ? activeApproval.gate_type === "GATE_3_SKU_PRICING"
+                      ? "Gate 3 ditolak sehingga tidak ada perubahan harga SKU maupun CSV yang dihasilkan."
+                      : "Gate ini ditolak sehingga dokumen PDF tidak dihasilkan."
                     : activeApproval.decision === "QUEUED_PENDING"
                       ? "Selesaikan gate sebelumnya terlebih dahulu untuk mengaktifkan eksekusi."
                       : "Mode pratinjau saja."}

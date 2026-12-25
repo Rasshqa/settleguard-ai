@@ -4,6 +4,10 @@ import type { HitlDecisionState } from "@/lib/agent/state";
 import { appendAuditChainLog } from "@/lib/audit/hash-chain";
 import { getPool } from "@/lib/db/pool";
 import {
+  SHOPEE_DISCOUNTED_ADMIN_BPS,
+  computeProjectedMarginBps,
+} from "@/lib/rules/audit-rules";
+import {
   stripIngestContext,
   type BatchStatus,
   type GateType,
@@ -117,6 +121,162 @@ function collectDiffs(
       after: afterVal === undefined ? null : afterVal,
     };
   }
+}
+
+interface Gate3SkuDraftItem {
+  sku_code: string;
+  current_price_idr: number;
+  cogs_idr: number;
+  current_margin_bps: number;
+  recommended_price_idr: number;
+  projected_margin_bps: number;
+}
+
+interface Gate3SkuCostMeta {
+  avg_admin_bps: number;
+  avg_unit_shipping_idr: number;
+}
+
+interface ComputedSkuPriceUpdate {
+  sku_code: string;
+  current_price_idr: number;
+  cogs_idr: number;
+  current_margin_bps: number;
+  recommended_price_idr: number;
+  approved_price_idr: number;
+  projected_margin_bps: number;
+}
+
+function toSafeInt(value: unknown, fallback = 0): number {
+  const num = Number(value);
+  return Number.isFinite(num) ? Math.trunc(num) : fallback;
+}
+
+function extractGate3DraftItems(
+  proposed: Record<string, unknown>
+): Gate3SkuDraftItem[] {
+  const structured = isPlainObject(proposed.structured_numbers)
+    ? proposed.structured_numbers
+    : {};
+  const rawItems = Array.isArray(structured.sku_items)
+    ? structured.sku_items
+    : [];
+
+  return rawItems
+    .filter((item): item is Record<string, unknown> => isPlainObject(item))
+    .map((item) => ({
+      sku_code: String(item.sku_code ?? "").trim(),
+      current_price_idr: Math.max(0, toSafeInt(item.current_price_idr)),
+      cogs_idr: Math.max(0, toSafeInt(item.cogs_idr)),
+      current_margin_bps: toSafeInt(item.current_margin_bps),
+      recommended_price_idr: Math.max(0, toSafeInt(item.recommended_price_idr)),
+      projected_margin_bps: toSafeInt(item.projected_margin_bps),
+    }))
+    .filter((item) => item.sku_code.length > 0);
+}
+
+/**
+ * Extracts and strictly validates Gate 3 edited SKU price overrides.
+ * Supports canonical `edited_payload.sku_prices` map (`{ [sku_code]: price }`)
+ * as well as `edited_payload.items` array (`[{ sku_code, approved_price_idr }]`).
+ */
+function parseGate3PriceOverrides(
+  edited?: Record<string, unknown>
+): Record<string, number> {
+  const overrides: Record<string, number> = {};
+  if (!edited || !isPlainObject(edited)) return overrides;
+
+  const validatePositiveIntIdr = (skuCode: string, rawPrice: unknown): number => {
+    if (
+      typeof rawPrice !== "number" ||
+      !Number.isSafeInteger(rawPrice) ||
+      rawPrice <= 0
+    ) {
+      throw new HitlResolutionError(
+        400,
+        `Harga SKU "${skuCode}" harus bilangan bulat positif Rupiah.`
+      );
+    }
+    return rawPrice;
+  };
+
+  if (isPlainObject(edited.sku_prices)) {
+    for (const [skuCode, rawPrice] of Object.entries(edited.sku_prices)) {
+      const code = skuCode.trim();
+      if (!code) continue;
+      overrides[code] = validatePositiveIntIdr(code, rawPrice);
+    }
+  } else if (Array.isArray(edited.items)) {
+    for (const entry of edited.items) {
+      if (!isPlainObject(entry)) continue;
+      const code = String(entry.sku_code ?? "").trim();
+      if (!code) continue;
+      overrides[code] = validatePositiveIntIdr(code, entry.approved_price_idr);
+    }
+  }
+
+  return overrides;
+}
+
+function buildGate3SkuUpdatesAndDiff(
+  draftItems: Gate3SkuDraftItem[],
+  costMetaBySku: Map<string, Gate3SkuCostMeta>,
+  overrides: Record<string, number>
+): {
+  updates: ComputedSkuPriceUpdate[];
+  skuPricesMap: Record<string, number>;
+  skuDiff: OverrideDiffMap;
+} {
+  const updates: ComputedSkuPriceUpdate[] = [];
+  const skuPricesMap: Record<string, number> = {};
+  const skuDiff: OverrideDiffMap = {};
+
+  for (const item of draftItems) {
+    const meta = costMetaBySku.get(item.sku_code);
+    const adminBps = meta?.avg_admin_bps ?? SHOPEE_DISCOUNTED_ADMIN_BPS;
+    const unitShippingIdr = meta?.avg_unit_shipping_idr ?? 0;
+
+    const hasOverride = Object.prototype.hasOwnProperty.call(
+      overrides,
+      item.sku_code
+    );
+    const approvedPriceIdr = hasOverride
+      ? overrides[item.sku_code]
+      : item.recommended_price_idr;
+
+    const projectedMarginBps = computeProjectedMarginBps(
+      approvedPriceIdr,
+      item.cogs_idr,
+      adminBps,
+      unitShippingIdr
+    );
+
+    skuPricesMap[item.sku_code] = approvedPriceIdr;
+    updates.push({
+      sku_code: item.sku_code,
+      current_price_idr: item.current_price_idr,
+      cogs_idr: item.cogs_idr,
+      current_margin_bps: item.current_margin_bps,
+      recommended_price_idr: item.recommended_price_idr,
+      approved_price_idr: approvedPriceIdr,
+      projected_margin_bps: projectedMarginBps,
+    });
+
+    if (approvedPriceIdr !== item.recommended_price_idr) {
+      skuDiff[`sku_prices.${item.sku_code}.approved_price_idr`] = {
+        before: item.recommended_price_idr,
+        after: approvedPriceIdr,
+      };
+    }
+    if (hasOverride && projectedMarginBps !== item.projected_margin_bps) {
+      skuDiff[`sku_prices.${item.sku_code}.projected_margin_bps`] = {
+        before: item.projected_margin_bps,
+        after: projectedMarginBps,
+      };
+    }
+  }
+
+  return { updates, skuPricesMap, skuDiff };
 }
 
 /**
@@ -433,15 +593,95 @@ export async function resolveHitlGate(
       : {};
     const cleanStoreContext = stripIngestContext(rawStoreContext);
 
-    // 4. Compute final_payload, human_override_diff, and artifact URL.
+    // 4. Compute final_payload, human_override_diff, artifact URL, and Gate 3 SKU updates.
     let finalPayload: Record<string, unknown> | null = null;
     let humanOverrideDiff: OverrideDiffMap | null = null;
     let generatedArtifactUrl: string | null = null;
+    let gate3SkuUpdates: ComputedSkuPriceUpdate[] = [];
 
     if (decision === "REJECTED") {
       finalPayload = null;
       humanOverrideDiff = null;
       generatedArtifactUrl = null;
+    } else if (currentApproval.gate_type === "GATE_3_SKU_PRICING") {
+      // Load authoritative per-SKU admin bps & unit shipping cost from persisted MARGIN_EROSION findings.
+      const metaRes = await client.query(
+        `SELECT details
+         FROM audit_findings
+         WHERE batch_id = $1 AND finding_type = 'MARGIN_EROSION'`,
+        [currentApproval.batch_id]
+      );
+      const costMetaBySku = new Map<string, Gate3SkuCostMeta>();
+      for (const row of metaRes.rows) {
+        const details = isPlainObject(row.details) ? row.details : {};
+        const skuCode = String(details.sku_code ?? "").trim();
+        if (!skuCode) continue;
+        costMetaBySku.set(skuCode, {
+          avg_admin_bps: Math.max(
+            0,
+            toSafeInt(details.avg_admin_bps, SHOPEE_DISCOUNTED_ADMIN_BPS)
+          ),
+          avg_unit_shipping_idr: Math.max(
+            0,
+            toSafeInt(details.avg_unit_shipping_idr, 0)
+          ),
+        });
+      }
+
+      const draftItems = extractGate3DraftItems(
+        currentApproval.proposed_payload
+      );
+      const overrides =
+        decision === "EDITED"
+          ? parseGate3PriceOverrides(input.editedPayload)
+          : {};
+
+      const { updates, skuPricesMap, skuDiff } = buildGate3SkuUpdatesAndDiff(
+        draftItems,
+        costMetaBySku,
+        overrides
+      );
+      gate3SkuUpdates = updates;
+
+      const basePayload: Record<string, unknown> = {
+        ...currentApproval.proposed_payload,
+      };
+      if (
+        decision === "EDITED" &&
+        input.editedPayload &&
+        typeof input.editedPayload.narrative_text === "string" &&
+        input.editedPayload.narrative_text.trim()
+      ) {
+        basePayload.narrative_text = input.editedPayload.narrative_text.trim();
+      }
+
+      finalPayload = {
+        ...basePayload,
+        // Always keep verified structured_numbers and verifier_status intact.
+        structured_numbers: currentApproval.proposed_payload.structured_numbers,
+        verifier_status: currentApproval.proposed_payload.verifier_status,
+        sku_prices: skuPricesMap,
+        approved_sku_updates: updates,
+      };
+
+      if (decision === "EDITED") {
+        const combinedDiff: OverrideDiffMap = { ...skuDiff };
+        if (
+          typeof basePayload.narrative_text === "string" &&
+          basePayload.narrative_text !==
+            currentApproval.proposed_payload.narrative_text
+        ) {
+          combinedDiff.narrative_text = {
+            before: currentApproval.proposed_payload.narrative_text ?? null,
+            after: basePayload.narrative_text,
+          };
+        }
+        humanOverrideDiff = combinedDiff;
+      } else {
+        humanOverrideDiff = null;
+      }
+
+      generatedArtifactUrl = `/api/v1/documents/${approvalId}/download`;
     } else if (decision === "APPROVED") {
       finalPayload = { ...currentApproval.proposed_payload };
       if (
@@ -458,7 +698,7 @@ export async function resolveHitlGate(
       humanOverrideDiff = null;
       generatedArtifactUrl = `/api/v1/documents/${approvalId}/download`;
     } else {
-      // EDITED
+      // EDITED (Gate 1 or Gate 2)
       const beforeBaseline: Record<string, unknown> = {
         ...currentApproval.proposed_payload,
       };
@@ -590,7 +830,51 @@ export async function resolveHitlGate(
         break;
       }
       case "GATE_3_SKU_PRICING": {
-        // Hook for Ticket 06: insert sku_price_updates and mark batch status = 'COMPLETED'.
+        if (decision === "APPROVED" || decision === "EDITED") {
+          await client.query(
+            `DELETE FROM sku_price_updates WHERE batch_id = $1 AND approval_id = $2`,
+            [currentApproval.batch_id, approvalId]
+          );
+
+          if (gate3SkuUpdates.length > 0) {
+            const valuesPlaceholders: string[] = [];
+            const insertParams: unknown[] = [];
+
+            gate3SkuUpdates.forEach((sku, idx) => {
+              const offset = idx * 9;
+              valuesPlaceholders.push(
+                `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6}, $${offset + 7}, $${offset + 8}, $${offset + 9})`
+              );
+              insertParams.push(
+                currentApproval.batch_id,
+                approvalId,
+                sku.sku_code,
+                sku.current_price_idr,
+                sku.cogs_idr,
+                sku.current_margin_bps,
+                sku.recommended_price_idr,
+                sku.approved_price_idr,
+                sku.projected_margin_bps
+              );
+            });
+
+            await client.query(
+              `INSERT INTO sku_price_updates (
+                 batch_id, approval_id, sku_code, current_price_idr,
+                 cogs_idr, current_margin_bps, recommended_price_idr,
+                 approved_price_idr, projected_margin_bps
+               )
+               VALUES ${valuesPlaceholders.join(", ")}`,
+              insertParams
+            );
+          }
+        }
+
+        await client.query(
+          `UPDATE settlement_batches SET status = 'COMPLETED' WHERE id = $1`,
+          [currentApproval.batch_id]
+        );
+        batchStatus = "COMPLETED";
         nextGate = null;
         break;
       }
@@ -609,6 +893,9 @@ export async function resolveHitlGate(
         reviewer_note: reviewerNote,
         human_override_diff: decision === "EDITED" ? humanOverrideDiff : null,
         artifact_generated: Boolean(generatedArtifactUrl),
+        ...(currentApproval.gate_type === "GATE_3_SKU_PRICING"
+          ? { sku_updates_count: decision === "REJECTED" ? 0 : gate3SkuUpdates.length }
+          : {}),
       },
       client
     );

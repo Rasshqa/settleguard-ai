@@ -256,7 +256,7 @@ export async function verifyAuditChain(
         broken_at_seq: entry.batch_seq,
         expected_hash: recomputedHash,
         actual_hash: entry.curr_hash,
-        reason: `Hash SHA-256 pada entri #${entry.batch_seq} tidak cocok — payload atau metadata telah dimodifikasi.`,
+        reason: `Kode pengaman pada catatan #${entry.batch_seq} tidak cocok: isi catatan telah berubah.`,
       };
     }
 

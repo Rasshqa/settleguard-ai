@@ -91,7 +91,7 @@ export async function draftActionPlansWithGemini(
     input.verificationErrors && input.verificationErrors.length > 0
       ? [
           "",
-          "CRITICAL CORRECTION — PREVIOUS DRAFT FAILED NEURO-SYMBOLIC VERIFICATION:",
+          "CRITICAL CORRECTION: PREVIOUS DRAFT FAILED NEURO-SYMBOLIC VERIFICATION:",
           ...input.verificationErrors.map((e) => `- ${e}`),
           "Fix EVERY mismatch above to exact Rp0 equality.",
         ].join("\n")

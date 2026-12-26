@@ -144,7 +144,7 @@ function makeTx(
  *   - KNS-MATCHA-LATTE-250 (~11%)
  */
 export const STANDARD_DEMO_TRANSACTIONS: SettlementTransactionInput[] = [
-  // --- Shopee missing Permen UMKM 3/2026 discount (800 bps instead of 400 bps) ---
+  // Shopee missing Permen UMKM 3/2026 discount (800 bps instead of 400 bps).
   makeTx({
     marketplace: "shopee",
     order_id: "SHP-SG-2026-0001",
@@ -214,7 +214,7 @@ export const STANDARD_DEMO_TRANSACTIONS: SettlementTransactionInput[] = [
     billed_weight_gram: 4000,
   }),
 
-  // --- TikTok Shop missing Permen UMKM 3/2026 discount (650 bps instead of 325 bps) ---
+  // TikTok Shop missing Permen UMKM 3/2026 discount (650 bps instead of 325 bps).
   makeTx({
     marketplace: "tiktok_shop",
     order_id: "TTS-SG-2026-0005",
@@ -284,7 +284,7 @@ export const STANDARD_DEMO_TRANSACTIONS: SettlementTransactionInput[] = [
     billed_weight_gram: 2500,
   }),
 
-  // --- COD Return Overcharges (expected admin = 0, expected shipping = 0) ---
+  // COD return overcharges (expected admin = 0, expected shipping = 0).
   makeTx({
     marketplace: "shopee",
     order_id: "SHP-SG-2026-0009",
@@ -337,7 +337,7 @@ export const STANDARD_DEMO_TRANSACTIONS: SettlementTransactionInput[] = [
     billed_weight_gram: 3000,
   }),
 
-  // --- 3 Shipping Weight Discrepancies matched to /demo/evidence-1..3.png ---
+  // Shipping weight discrepancies matched to /demo/evidence-1..3.png.
   makeTx({
     marketplace: "shopee",
     order_id: "SHP-SG-2026-0012",
@@ -393,7 +393,7 @@ export const STANDARD_DEMO_TRANSACTIONS: SettlementTransactionInput[] = [
     evidence_image_url: "/demo/evidence-3.png",
   }),
 
-  // --- Compliant normal orders balancing mix & hitting EXACTLY Rp38.000.000 total ---
+  // Compliant normal orders balancing mix to hit exactly Rp38.000.000 total.
   makeTx({
     marketplace: "shopee",
     order_id: "SHP-SG-2026-0015",

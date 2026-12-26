@@ -1,12 +1,18 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { LazyMotion, MotionConfig, domAnimation } from "framer-motion";
+import { LazyMotion, MotionConfig, domMax } from "framer-motion";
 
-export function LandingMotionProvider({ children }: { children: ReactNode }) {
+export const EASE_OUT_EXPO = [0.16, 1, 0.3, 1] as const;
+
+export function MotionProvider({ children }: { children: ReactNode }) {
   return (
     <MotionConfig reducedMotion="user">
-      <LazyMotion features={domAnimation}>{children}</LazyMotion>
+      <LazyMotion features={domMax}>{children}</LazyMotion>
     </MotionConfig>
   );
+}
+
+export function LandingMotionProvider({ children }: { children: ReactNode }) {
+  return <MotionProvider>{children}</MotionProvider>;
 }

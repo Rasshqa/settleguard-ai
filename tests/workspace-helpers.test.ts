@@ -44,8 +44,8 @@ describe("agent-core-types helpers", () => {
     ).toBe("idle");
 
     expect(AGENT_CORE_META.auditing.hex).toBe("#E2FA84");
-    expect(AGENT_CORE_META.hitl_pause.hex).toBe("#F59E0B");
-    expect(AGENT_CORE_META.completed.hex).toBe("#10B981");
+    expect(AGENT_CORE_META.hitl_pause.hex).toBe("#F7F5EE");
+    expect(AGENT_CORE_META.completed.hex).toBe("#E2FA84");
   });
 });
 

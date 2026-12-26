@@ -11,10 +11,17 @@ import {
 
 export interface AgentCore3DProps {
   state: AgentCoreState;
+  paused?: boolean;
   onContextLost?: () => void;
 }
 
-function CoreMeshes({ state }: { state: AgentCoreState }) {
+function CoreMeshes({
+  state,
+  paused = false,
+}: {
+  state: AgentCoreState;
+  paused?: boolean;
+}) {
   const rootRef = useRef<Group>(null);
   const innerRef = useRef<Mesh>(null);
   const outerRef = useRef<Mesh>(null);
@@ -39,38 +46,53 @@ function CoreMeshes({ state }: { state: AgentCoreState }) {
   useFrame((clockState, delta) => {
     const meta = AGENT_CORE_META[state];
     const dt = Math.min(delta, 0.05);
-    const speedMult = reduceMotionRef.current ? 0.1 : 1;
+    const frozen = reduceMotionRef.current || paused;
+
+    if (frozen) {
+      if (innerRef.current) {
+        innerRef.current.scale.setScalar(1);
+      }
+      if (innerMatRef.current) {
+        innerMatRef.current.emissiveIntensity = meta.emissiveIntensity * 0.85;
+      }
+      return;
+    }
+
+    if (rootRef.current) {
+      const targetX = clockState.pointer.y * 0.25;
+      const targetY = clockState.pointer.x * 0.35;
+      rootRef.current.rotation.x += (targetX - rootRef.current.rotation.x) * Math.min(1, dt * 5);
+      rootRef.current.rotation.y += (targetY - rootRef.current.rotation.y) * Math.min(1, dt * 5);
+    }
 
     if (innerRef.current) {
-      innerRef.current.rotation.y += dt * meta.rotationSpeed * speedMult;
-      innerRef.current.rotation.x += dt * meta.rotationSpeed * 0.45 * speedMult;
-      const pulse = reduceMotionRef.current
-        ? 1
-        : 1 +
-          Math.sin(clockState.clock.elapsedTime * meta.pulseSpeed) *
-            meta.pulseAmp;
+      innerRef.current.rotation.y += dt * meta.rotationSpeed;
+      innerRef.current.rotation.x += dt * meta.rotationSpeed * 0.45;
+      const pulse =
+        1 +
+        Math.sin(clockState.clock.elapsedTime * meta.pulseSpeed) *
+          meta.pulseAmp;
       innerRef.current.scale.setScalar(pulse);
     }
 
     if (outerRef.current) {
-      outerRef.current.rotation.y -= dt * meta.rotationSpeed * 0.55 * speedMult;
-      outerRef.current.rotation.z += dt * meta.rotationSpeed * 0.25 * speedMult;
+      outerRef.current.rotation.y -= dt * meta.rotationSpeed * 0.55;
+      outerRef.current.rotation.z += dt * meta.rotationSpeed * 0.25;
     }
 
     if (ring1Ref.current) {
-      ring1Ref.current.rotation.z += dt * meta.rotationSpeed * 0.7 * speedMult;
+      ring1Ref.current.rotation.z += dt * meta.rotationSpeed * 0.7;
     }
 
     if (ring2Ref.current) {
-      ring2Ref.current.rotation.x += dt * meta.rotationSpeed * 0.5 * speedMult;
-      ring2Ref.current.rotation.y -= dt * meta.rotationSpeed * 0.4 * speedMult;
+      ring2Ref.current.rotation.x += dt * meta.rotationSpeed * 0.5;
+      ring2Ref.current.rotation.y -= dt * meta.rotationSpeed * 0.4;
     }
 
     if (innerMatRef.current) {
-      innerMatRef.current.emissiveIntensity = reduceMotionRef.current
-        ? meta.emissiveIntensity * 0.85
-        : meta.emissiveIntensity +
-          Math.sin(clockState.clock.elapsedTime * meta.pulseSpeed) * 0.08;
+      innerMatRef.current.emissiveIntensity =
+        meta.emissiveIntensity +
+        Math.sin(clockState.clock.elapsedTime * meta.pulseSpeed) * 0.08;
     }
   });
 
@@ -150,7 +172,11 @@ function CoreMeshes({ state }: { state: AgentCoreState }) {
   );
 }
 
-export function AgentCore3D({ state, onContextLost }: AgentCore3DProps) {
+export function AgentCore3D({
+  state,
+  paused = false,
+  onContextLost,
+}: AgentCore3DProps) {
   const cleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -191,7 +217,7 @@ export function AgentCore3D({ state, onContextLost }: AgentCore3DProps) {
         intensity={0.9}
         color={AGENT_CORE_META[state].hex}
       />
-      <CoreMeshes state={state} />
+      <CoreMeshes state={state} paused={paused} />
     </Canvas>
   );
 }

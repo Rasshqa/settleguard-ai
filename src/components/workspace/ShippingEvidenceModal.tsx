@@ -1,14 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import {
-  Camera,
-  MapPin,
-  Scale,
-  ShieldCheck,
-  Truck,
-  X,
-} from "lucide-react";
+import { AnimatePresence, m } from "framer-motion";
+import { Camera, MapPin, Scale, ShieldCheck, Truck, X } from "lucide-react";
+import { EASE_OUT_EXPO } from "@/components/landing/LandingMotionProvider";
 import {
   formatRupiah,
   type AuditFinding,
@@ -38,6 +33,7 @@ export function ShippingEvidenceModal({
   onClose,
 }: ShippingEvidenceModalProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!finding) return;
@@ -48,6 +44,25 @@ export function ShippingEvidenceModal({
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
+        return;
+      }
+      if (event.key === "Tab" && dialogRef.current) {
+        const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
 
@@ -62,9 +77,7 @@ export function ShippingEvidenceModal({
     };
   }, [finding, onClose]);
 
-  if (!finding) return null;
-
-  const details = finding.details ?? {};
+  const details = finding?.details ?? {};
   const imageUrl =
     (typeof details.evidence_image_url === "string" &&
       details.evidence_image_url.trim()) ||
@@ -102,186 +115,197 @@ export function ShippingEvidenceModal({
       ? billedWeightGram - actualWeightGram
       : null;
 
-  const source = typeof details.source === "string" ? details.source : "local_fallback";
-  const isLive = source === "biteship_live";
-  const visionSource =
-    typeof details.vision_source === "string" ? details.vision_source : null;
   const confidencePct = Math.round(
-    Math.min(1, Math.max(0, Number(finding.confidence_score ?? 0.95))) * 100
+    Math.min(1, Math.max(0, Number(finding?.confidence_score ?? 0.95))) * 100
   );
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-charcoal-deep/75 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="shipping-evidence-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl bg-cream text-ink border border-border-soft shadow-2xl">
-        {/* Header */}
-        <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-border-soft bg-cream/95 backdrop-blur px-5 sm:px-6 py-4">
-          <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-charcoal text-lime px-2.5 py-0.5 text-[11px] font-bold">
-                <Camera className="w-3.5 h-3.5" />
-                Shipping Evidence
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-bold ${
-                  isLive
-                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                    : "bg-amber-50 border-amber-200 text-amber-900"
-                }`}
-              >
-                {isLive ? "Biteship Live" : "Local Fallback"}
-              </span>
-            </div>
-            <h2
-              id="shipping-evidence-modal-title"
-              className="text-lg sm:text-xl font-extrabold tracking-tight text-ink"
-            >
-              Inspeksi Bukti Timbang &amp; Selisih Ongkir
-            </h2>
-            <p className="font-mono text-xs text-muted">
-              Order: <strong className="text-ink">{orderId}</strong> · Resi:{" "}
-              <strong className="text-ink">{trackingNumber}</strong>
-            </p>
-          </div>
-
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup modal bukti foto"
-            className="inline-flex items-center justify-center w-10 h-10 rounded-full border border-border-soft bg-white hover:bg-cream-soft text-charcoal transition shrink-0 cursor-pointer"
+    <AnimatePresence>
+      {finding && (
+        <m.div
+          key="shipping-evidence-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-charcoal-deep/75 p-4 backdrop-blur-sm sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="shipping-evidence-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+        >
+          <m.div
+            ref={dialogRef}
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8 }}
+            transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
+            className="relative max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-border-soft bg-cream text-ink shadow-2xl"
           >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Body */}
-        <div className="p-5 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-5">
-          {/* Evidence photo preview */}
-          <div className="space-y-2.5">
-            <div className="rounded-2xl border border-border-soft bg-charcoal-deep overflow-hidden flex items-center justify-center min-h-[240px]">
-              {imageUrl ? (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img
-                  src={imageUrl}
-                  alt={`Bukti timbang resi ${trackingNumber}`}
-                  className="w-full h-auto max-h-[360px] object-contain"
-                />
-              ) : (
-                <div className="p-6 text-center text-xs text-zinc-400 space-y-2">
-                  <Camera className="w-8 h-8 mx-auto text-zinc-500" />
-                  <p>Gambar bukti timbang belum terlampir pada transaksi ini.</p>
-                </div>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-muted">
-              <span className="inline-flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                Confidence: <strong className="text-ink">{confidencePct}%</strong>
-              </span>
-              {visionSource && <span>Vision: {visionSource}</span>}
-            </div>
-          </div>
-
-          {/* Extracted comparison */}
-          <div className="space-y-4">
-            <div className="rounded-2xl bg-white border border-border-soft p-4 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-charcoal">
-                <Truck className="w-4 h-4" />
-                Metadata Pengiriman
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-border-soft bg-cream px-5 py-4 sm:px-6">
+              <div className="min-w-0 space-y-1">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-charcoal">
+                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                  Foto Resi &amp; Timbangan
+                </span>
+                <h2
+                  id="shipping-evidence-modal-title"
+                  className="text-lg font-extrabold tracking-tight text-ink sm:text-xl"
+                >
+                  Perbandingan berat paket &amp; ongkir
+                </h2>
+                <p className="font-mono text-xs text-muted">
+                  Pesanan: <strong className="text-ink">{orderId}</strong> · Resi:{" "}
+                  <strong className="text-ink">{trackingNumber}</strong>
+                </p>
               </div>
-              <dl className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <dt className="text-muted">Kurir</dt>
-                  <dd className="font-mono font-bold text-ink mt-0.5 uppercase">
-                    {courier}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-muted">Nomor Resi</dt>
-                  <dd className="font-mono font-semibold text-ink mt-0.5 break-all">
-                    {trackingNumber}
-                  </dd>
-                </div>
-                <div className="col-span-2 flex items-center gap-2 rounded-xl bg-cream/70 border border-border-soft px-3 py-2">
-                  <MapPin className="w-4 h-4 text-charcoal shrink-0" />
-                  <span className="text-xs font-medium text-ink">
-                    {originCity} <span className="text-muted mx-1">→</span>{" "}
-                    {destinationCity}
-                  </span>
-                </div>
-              </dl>
+
+              <button
+                ref={closeButtonRef}
+                type="button"
+                onClick={onClose}
+                aria-label="Tutup foto bukti"
+                className="inline-flex h-11 min-h-[44px] w-11 min-w-[44px] shrink-0 items-center justify-center rounded-full border border-border-soft bg-white text-charcoal transition hover:bg-cream-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
             </div>
 
-            <div className="rounded-2xl bg-white border border-border-soft p-4 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-charcoal">
-                <Scale className="w-4 h-4" />
-                Berat Aktual vs Ditagih
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-emerald-800 font-semibold">
-                    Aktual (Ekstraksi)
-                  </div>
-                  <div className="font-mono text-lg font-bold tabular-nums text-emerald-950 mt-0.5">
-                    {actualWeightGram !== null ? `${actualWeightGram} g` : "-"}
-                  </div>
+            <div className="grid grid-cols-1 gap-6 p-5 sm:p-6 md:grid-cols-2">
+              <div className="space-y-2.5">
+                <div className="flex min-h-[240px] items-center justify-center overflow-hidden rounded-2xl bg-charcoal-deep">
+                  {imageUrl ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={imageUrl}
+                      alt={`Foto resi dan timbangan untuk nomor resi ${trackingNumber}`}
+                      width={800}
+                      height={600}
+                      className="h-auto max-h-[360px] w-full object-contain"
+                    />
+                  ) : (
+                    <div className="space-y-2 p-6 text-center text-xs text-zinc-300">
+                      <Camera
+                        className="mx-auto h-8 w-8 text-zinc-400"
+                        aria-hidden="true"
+                      />
+                      <p>
+                        Belum ada foto resi terlampir pada pesanan ini.
+                      </p>
+                    </div>
+                  )}
                 </div>
-                <div className="rounded-xl bg-rose-50 border border-rose-200 p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-rose-800 font-semibold">
-                    Ditagih Platform
-                  </div>
-                  <div className="font-mono text-lg font-bold tabular-nums text-rose-950 mt-0.5">
-                    {billedWeightGram !== null ? `${billedWeightGram} g` : "-"}
-                  </div>
-                </div>
-              </div>
-              {weightDelta !== null && (
-                <p className="text-xs text-muted">
-                  Selisih berat:{" "}
-                  <strong className="font-mono text-rose-700">
-                    {weightDelta > 0 ? `+${weightDelta}` : weightDelta} g
+                <p className="inline-flex items-center gap-1.5 text-xs text-muted">
+                  <ShieldCheck
+                    className="h-3.5 w-3.5 text-ink"
+                    aria-hidden="true"
+                  />
+                  Tingkat kecocokan bacaan:{" "}
+                  <strong className="font-mono text-ink">
+                    {confidencePct}%
                   </strong>
                 </p>
-              )}
-            </div>
+              </div>
 
-            <div className="rounded-2xl bg-charcoal text-white p-4 space-y-3">
-              <div className="grid grid-cols-2 gap-3 font-mono tabular-nums">
-                <div>
-                  <div className="font-sans text-[10px] uppercase tracking-wider text-zinc-400">
-                    Ongkir Seharusnya
+              <div className="space-y-5">
+                <div className="space-y-2.5 border-b border-border-soft pb-4">
+                  <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-charcoal uppercase">
+                    <Truck className="h-4 w-4" aria-hidden="true" />
+                    Rute Pengiriman
                   </div>
-                  <div className="text-sm sm:text-base font-bold text-white mt-0.5">
-                    {formatRupiah(finding.expected_amount_idr)}
+                  <dl className="grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <dt className="text-muted">Kurir</dt>
+                      <dd className="mt-0.5 font-mono font-bold text-ink uppercase">
+                        {courier}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted">Nomor Resi</dt>
+                      <dd className="mt-0.5 break-all font-mono font-semibold text-ink">
+                        {trackingNumber}
+                      </dd>
+                    </div>
+                    <div className="col-span-2 flex items-center gap-2 text-xs font-medium text-ink">
+                      <MapPin
+                        className="h-4 w-4 shrink-0 text-charcoal"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {originCity} ke {destinationCity}
+                      </span>
+                    </div>
+                  </dl>
+                </div>
+
+                <div className="space-y-3 border-b border-border-soft pb-4">
+                  <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-charcoal uppercase">
+                    <Scale className="h-4 w-4" aria-hidden="true" />
+                    Perbandingan Berat
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <p className="text-[11px] font-semibold text-muted">
+                        Berat asli
+                      </p>
+                      <p className="mt-0.5 font-mono text-xl font-bold text-ink tabular-nums">
+                        {actualWeightGram !== null ? `${actualWeightGram} g` : "-"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-semibold text-muted">
+                        Berat ditagih
+                      </p>
+                      <p className="mt-0.5 font-mono text-xl font-bold text-danger tabular-nums">
+                        {billedWeightGram !== null ? `${billedWeightGram} g` : "-"}
+                      </p>
+                    </div>
+                  </div>
+                  {weightDelta !== null && (
+                    <p className="text-xs text-charcoal">
+                      Selisih berat:{" "}
+                      <strong className="font-mono text-danger">
+                        {weightDelta > 0 ? `+${weightDelta}` : weightDelta} g
+                      </strong>
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-3 rounded-2xl bg-charcoal p-4 text-white">
+                  <div className="grid grid-cols-2 gap-3 font-mono tabular-nums">
+                    <div>
+                      <div className="font-sans text-[11px] text-zinc-300">
+                        Ongkir seharusnya
+                      </div>
+                      <div className="mt-0.5 text-sm font-bold text-white sm:text-base">
+                        {formatRupiah(finding.expected_amount_idr)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-sans text-[11px] text-zinc-300">
+                        Ongkir ditagih
+                      </div>
+                      <div className="mt-0.5 text-sm font-bold text-zinc-200 sm:text-base">
+                        {formatRupiah(finding.actual_amount_idr)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-white/15 pt-2.5">
+                    <span className="text-xs text-zinc-300">
+                      Selisih bisa diklaim
+                    </span>
+                    <span className="font-mono text-base font-extrabold text-lime tabular-nums sm:text-lg">
+                      {formatRupiah(finding.discrepancy_idr)}
+                    </span>
                   </div>
                 </div>
-                <div>
-                  <div className="font-sans text-[10px] uppercase tracking-wider text-zinc-400">
-                    Ongkir Ditagih
-                  </div>
-                  <div className="text-sm sm:text-base font-bold text-zinc-200 mt-0.5">
-                    {formatRupiah(finding.actual_amount_idr)}
-                  </div>
-                </div>
-              </div>
-              <div className="border-t border-white/10 pt-2.5 flex items-center justify-between gap-2">
-                <span className="text-xs text-zinc-300">Selisih Klaim</span>
-                <span className="font-mono text-base sm:text-lg font-extrabold tabular-nums text-lime">
-                  {formatRupiah(finding.discrepancy_idr)}
-                </span>
               </div>
             </div>
-          </div>
-        </div>
-      </div>
-    </div>
+          </m.div>
+        </m.div>
+      )}
+    </AnimatePresence>
   );
 }

@@ -43,7 +43,7 @@ export async function POST(
   if (!parsed.success) {
     return NextResponse.json(
       {
-        error: "Payload resolusi HITL tidak valid.",
+        error: "Data persetujuan yang dikirim belum lengkap atau tidak valid.",
         details: parsed.error.flatten(),
       },
       { status: 400 }
@@ -70,7 +70,7 @@ export async function POST(
 
     console.error("[API] HITL resolve error:", error);
     return NextResponse.json(
-      { error: "Terjadi kesalahan saat memproses keputusan HITL Gate." },
+      { error: "Terjadi kendala saat menyimpan keputusan Anda. Silakan coba lagi." },
       { status: 500 }
     );
   }

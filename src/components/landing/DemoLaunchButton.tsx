@@ -3,14 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  AlertCircle,
-  ArrowRight,
-  Loader2,
-  Play,
-  Sparkles,
-  Upload,
-} from "lucide-react";
+import { AlertCircle, ArrowRight, Loader2, Upload } from "lucide-react";
 
 type DemoPreset = "standard" | "schema_drift";
 
@@ -47,21 +40,21 @@ async function requestDemoBatch(preset: DemoPreset): Promise<
           ok: false,
           message:
             data?.error ??
-            "Batas demo sementara tercapai (15 audit/jam). Silakan coba beberapa saat lagi.",
+            "Terlalu banyak permintaan dalam waktu singkat. Tunggu beberapa menit lalu coba lagi.",
         };
       }
       return {
         ok: false,
         message:
           data?.error ??
-          "Gagal menyiapkan Settlement Batch demo. Silakan coba kembali.",
+          "Data contoh gagal dibuka sementara. Periksa koneksi Anda lalu coba tekan tombol lagi.",
       };
     }
 
     if (!data?.thread_id || typeof data.thread_id !== "string") {
       return {
         ok: false,
-        message: "Respons server tidak lengkap. Silakan coba kembali.",
+        message: "Balasan dari server belum lengkap. Silakan coba tekan tombol sekali lagi.",
       };
     }
 
@@ -69,7 +62,7 @@ async function requestDemoBatch(preset: DemoPreset): Promise<
   } catch {
     return {
       ok: false,
-      message: "Koneksi terputus. Periksa jaringan Anda lalu coba kembali.",
+      message: "Koneksi internet terputus. Pastikan perangkat terhubung lalu coba kembali.",
     };
   }
 }
@@ -77,7 +70,7 @@ async function requestDemoBatch(preset: DemoPreset): Promise<
 export function DemoLaunchButton({
   preset = "standard",
   label,
-  loadingLabel = "Menyiapkan Batch...",
+  loadingLabel = "Menyiapkan...",
   variant = "lime",
   className = "",
   onError,
@@ -107,7 +100,7 @@ export function DemoLaunchButton({
   }
 
   const baseStyles =
-    "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full font-semibold transition-colors cursor-pointer disabled:opacity-65 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2";
+    "group inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full font-semibold transition-all duration-150 active:scale-[0.98] disabled:opacity-65 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2";
 
   const variantStyles = {
     lime: "bg-lime hover:bg-lime-hover text-ink focus-visible:ring-charcoal focus-visible:ring-offset-cream",
@@ -127,22 +120,28 @@ export function DemoLaunchButton({
       >
         {loading ? (
           <>
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+            <Loader2
+              className="h-4 w-4 shrink-0 motion-safe:animate-spin"
+              aria-hidden="true"
+            />
             <span>{loadingLabel}</span>
           </>
         ) : (
           <>
             <span>{label}</span>
-            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <ArrowRight
+              className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+              aria-hidden="true"
+            />
           </>
         )}
       </button>
       {localError && !onError && (
         <p
           role="alert"
-          className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-red-700"
+          className="mt-2 inline-flex items-start gap-1.5 text-xs font-medium text-danger"
         >
-          <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{localError}</span>
         </p>
       )}
@@ -152,25 +151,21 @@ export function DemoLaunchButton({
 
 interface HeroCtaGroupProps {
   tone?: "light" | "dark";
-  showTertiary?: boolean;
 }
 
-export function HeroCtaGroup({
-  tone = "light",
-  showTertiary = true,
-}: HeroCtaGroupProps) {
+export function HeroCtaGroup({ tone = "light" }: HeroCtaGroupProps) {
   const router = useRouter();
-  const [activePreset, setActivePreset] = useState<DemoPreset | null>(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function launchPreset(preset: DemoPreset) {
-    if (activePreset !== null) return;
-    setActivePreset(preset);
+  async function launchDemo() {
+    if (loading) return;
+    setLoading(true);
     setError(null);
 
-    const result = await requestDemoBatch(preset);
+    const result = await requestDemoBatch("standard");
     if (!result.ok) {
-      setActivePreset(null);
+      setLoading(false);
       setError(result.message);
       return;
     }
@@ -180,93 +175,72 @@ export function HeroCtaGroup({
 
   const secondaryClasses =
     tone === "dark"
-      ? "border-white/20 bg-white/10 text-white hover:bg-white/15 focus-visible:ring-lime focus-visible:ring-offset-charcoal"
-      : "border-charcoal/15 bg-white text-ink hover:bg-cream-soft focus-visible:ring-charcoal focus-visible:ring-offset-cream";
-
-  const tertiaryClasses =
-    tone === "dark"
-      ? "text-zinc-200 hover:text-lime focus-visible:ring-lime focus-visible:ring-offset-charcoal"
-      : "text-charcoal hover:text-ink focus-visible:ring-charcoal focus-visible:ring-offset-cream";
+      ? "border-white/25 text-white hover:bg-white/10 focus-visible:ring-lime focus-visible:ring-offset-charcoal"
+      : "border-charcoal/25 text-ink hover:bg-cream-soft focus-visible:ring-charcoal focus-visible:ring-offset-cream";
 
   const alertClasses =
     tone === "dark"
-      ? "border-red-400/40 bg-red-950/60 text-red-100"
-      : "border-red-300 bg-red-50 text-red-900";
+      ? "border-danger-dark/50 bg-charcoal-deep text-danger-dark"
+      : "border-danger/30 bg-danger-soft text-danger";
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
+      <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center">
         <button
           type="button"
-          onClick={() => launchPreset("standard")}
-          disabled={activePreset !== null}
-          aria-busy={activePreset === "standard"}
-          className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-lime hover:bg-lime-hover text-ink font-semibold text-sm sm:text-base px-6 py-3 shadow-sm transition-colors cursor-pointer disabled:opacity-65 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
+          onClick={launchDemo}
+          disabled={loading}
+          aria-busy={loading}
+          className={`group inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-lime px-6 py-3 text-sm font-bold text-ink transition-all duration-150 hover:bg-lime-hover active:scale-[0.98] disabled:cursor-wait disabled:opacity-65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 sm:text-base ${
             tone === "dark"
               ? "focus-visible:ring-lime focus-visible:ring-offset-charcoal"
               : "focus-visible:ring-charcoal focus-visible:ring-offset-cream"
           }`}
         >
-          {activePreset === "standard" ? (
+          {loading ? (
             <>
-              <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
-              <span>Menyiapkan Demo Utama...</span>
+              <Loader2
+                className="h-4 w-4 shrink-0 motion-safe:animate-spin"
+                aria-hidden="true"
+              />
+              <span>Menyiapkan data contoh...</span>
             </>
           ) : (
             <>
-              <Play className="h-4 w-4 shrink-0 fill-current" aria-hidden="true" />
-              <span>Coba Demo Instan (Tanpa Login)</span>
+              <span>Coba Dengan Data Contoh</span>
+              <ArrowRight
+                className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
             </>
           )}
         </button>
 
         <Link
           href="/workspace"
-          className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full border font-semibold text-sm sm:text-base px-6 py-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${secondaryClasses}`}
+          className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full border px-6 py-3 text-sm font-semibold transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 sm:text-base ${secondaryClasses}`}
         >
           <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>Unggah Laporan Sendiri</span>
+          <span>Unggah File Toko Saya</span>
         </Link>
       </div>
-
-      {showTertiary && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-0.5">
-          <button
-            type="button"
-            onClick={() => launchPreset("schema_drift")}
-            disabled={activePreset !== null}
-            aria-busy={activePreset === "schema_drift"}
-            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2 py-1 text-sm font-medium underline decoration-current/35 underline-offset-4 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${tertiaryClasses}`}
-          >
-            {activePreset === "schema_drift" ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
-                <span>Menyiapkan Demo Schema-Drift...</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>
-                  Uji Demo <em>Schema-Drift</em>
-                </span>
-              </>
-            )}
-          </button>
-          <span
-            className={`text-xs ${tone === "dark" ? "text-zinc-300" : "text-zinc-600"}`}
-          >
-            12 transaksi header berubah • uji cache SHA-256
-          </span>
-        </div>
-      )}
 
       {error && (
         <div
           role="alert"
           className={`flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm ${alertClasses}`}
         >
-          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-          <span>{error}</span>
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="font-semibold">{error}</p>
+            <p className="text-xs opacity-90">
+              Cara memperbaiki: tunggu beberapa saat, pastikan koneksi stabil, atau buka halaman{" "}
+              <Link href="/workspace" className="underline underline-offset-2">
+                Unggah File
+              </Link>
+              .
+            </p>
+          </div>
         </div>
       )}
     </div>

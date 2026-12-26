@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, m } from "framer-motion";
 import {
   AlertCircle,
+  ArrowRightCircle,
   CheckCircle2,
   Clock,
   Download,
@@ -13,11 +15,11 @@ import {
   Loader2,
   Lock,
   ShieldCheck,
-  Sparkles,
   Tag,
   X,
   XCircle,
 } from "lucide-react";
+import { EASE_OUT_EXPO } from "@/components/landing/LandingMotionProvider";
 import {
   formatBpsPercent,
   formatRupiah,
@@ -41,6 +43,9 @@ export interface HitlReviewDrawerProps {
   batchStatus: BatchStatus;
   findings?: AuditFinding[];
   skuPriceUpdates?: SkuPriceUpdate[];
+  selectedGate?: GateType | null;
+  onSelectedGateChange?: (gate: GateType | null) => void;
+  onOptimisticApprovalsChange?: (nextApprovals: HitlApproval[]) => void;
 }
 
 type ResolvableDecision = "APPROVED" | "EDITED" | "REJECTED";
@@ -50,6 +55,12 @@ interface StoreProfileDraft {
   fictional_npwp: string;
   owner_name: string;
   address: string;
+}
+
+interface ActionableErrorState {
+  message: string;
+  fix: string;
+  retryDecision?: ResolvableDecision;
 }
 
 const GATE_ORDER: GateType[] = [
@@ -70,30 +81,35 @@ const GATE_META: Record<
   }
 > = {
   GATE_1_DISPUTE: {
-    step: "01",
-    label: "Dispute Pack",
-    shortLabel: "Gate 1 · Banding",
-    regulation: "Permen UMKM 3/2026 & Ongkir",
-    downloadLabel: "Download Dispute Pack PDF",
+    step: "1",
+    label: "Surat Klaim Marketplace",
+    shortLabel: "Langkah 1 · Klaim",
+    regulation: "Potongan admin & selisih ongkir",
+    downloadLabel: "Unduh Surat Klaim (PDF)",
     Icon: FileText,
   },
   GATE_2_TAX_PMK37: {
-    step: "02",
-    label: "Tax Declaration",
-    shortLabel: "Gate 2 · Pajak",
-    regulation: "PMK 37/2025 (PPh 22)",
-    downloadLabel: "Download Tax Declaration PDF",
+    step: "2",
+    label: "Surat Pernyataan Pajak",
+    shortLabel: "Langkah 2 · Pajak",
+    regulation: "Batas omzet Rp500 juta (PMK 37/2025)",
+    downloadLabel: "Unduh Surat Pajak (PDF)",
     Icon: FileCheck2,
   },
   GATE_3_SKU_PRICING: {
-    step: "03",
-    label: "SKU Price Update",
-    shortLabel: "Gate 3 · Pricing",
-    regulation: "Target Margin Lantai 15%",
-    downloadLabel: "Export CSV Price Update",
+    step: "3",
+    label: "Pembaruan Harga Produk",
+    shortLabel: "Langkah 3 · Harga",
+    regulation: "Target untung bersih minimum 15%",
+    downloadLabel: "Unduh Daftar Harga (CSV)",
     Icon: Tag,
   },
 };
+
+function eventPreventAndFocus(e: KeyboardEvent, target: HTMLElement) {
+  e.preventDefault();
+  target.focus();
+}
 
 function asObject(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -110,39 +126,54 @@ function decisionBadge(decision: HitlDecision) {
   switch (decision) {
     case "ACTIVE_PENDING":
       return {
-        label: "Aktif · Menunggu Review",
+        label: "Siap Ditinjau",
         className: "bg-lime text-ink border border-lime-hover",
-        cardClass: "border-charcoal bg-white shadow-sm ring-1 ring-charcoal/10",
-        Icon: Sparkles,
+        cardClass: "border-charcoal bg-white",
+        Icon: ArrowRightCircle,
       };
     case "QUEUED_PENDING":
       return {
-        label: "Antrean",
+        label: "Menunggu Giliran",
         className: "bg-cream-soft text-muted border border-border-soft",
         cardClass: "border-border-soft bg-cream/60",
         Icon: Clock,
       };
     case "APPROVED":
       return {
-        label: "Approved",
-        className: "bg-emerald-50 text-emerald-800 border border-emerald-200",
-        cardClass: "border-emerald-200 bg-white",
+        label: "Disetujui",
+        className: "bg-charcoal text-lime border border-charcoal",
+        cardClass: "border-charcoal/25 bg-white",
         Icon: CheckCircle2,
       };
     case "EDITED":
       return {
-        label: "Edited & Approved",
-        className: "bg-sky-50 text-sky-800 border border-sky-200",
-        cardClass: "border-sky-200 bg-white",
+        label: "Diubah & Disetujui",
+        className: "bg-charcoal text-lime border border-charcoal",
+        cardClass: "border-charcoal/25 bg-white",
         Icon: Edit3,
       };
     case "REJECTED":
       return {
-        label: "Rejected",
-        className: "bg-rose-50 text-rose-800 border border-rose-200",
-        cardClass: "border-rose-200 bg-white/90",
+        label: "Dilewati",
+        className: "bg-danger-soft text-danger border border-danger/30",
+        cardClass: "border-danger/30 bg-white",
         Icon: XCircle,
       };
+  }
+}
+
+function decisionText(decision: HitlDecision): string {
+  switch (decision) {
+    case "ACTIVE_PENDING":
+      return "Siap ditinjau";
+    case "QUEUED_PENDING":
+      return "Menunggu giliran";
+    case "APPROVED":
+      return "Disetujui";
+    case "EDITED":
+      return "Diubah & disetujui";
+    case "REJECTED":
+      return "Dilewati";
   }
 }
 
@@ -226,9 +257,24 @@ export function HitlReviewDrawer({
   batchStatus,
   findings = [],
   skuPriceUpdates = [],
+  selectedGate: controlledGate,
+  onSelectedGateChange,
+  onOptimisticApprovalsChange,
 }: HitlReviewDrawerProps) {
   const router = useRouter();
-  const [selectedGate, setSelectedGate] = useState<GateType | null>(null);
+  const [internalGate, setInternalGate] = useState<GateType | null>(null);
+  const selectedGate =
+    controlledGate !== undefined ? controlledGate : internalGate;
+  const setSelectedGate = (gate: GateType | null) => {
+    setInternalGate(gate);
+    onSelectedGateChange?.(gate);
+  };
+
+  const [localApprovals, setLocalApprovals] = useState<HitlApproval[]>(approvals);
+  useEffect(() => {
+    setLocalApprovals(approvals);
+  }, [approvals]);
+
   const [narrative, setNarrative] = useState("");
   const [storeProfile, setStoreProfile] = useState<StoreProfileDraft>({
     store_name: storeContext.store_name,
@@ -236,22 +282,33 @@ export function HitlReviewDrawer({
     owner_name: storeContext.owner_name,
     address: storeContext.address,
   });
-  const [skuPriceInputs, setSkuPriceInputs] = useState<Record<string, string>>({});
+  const [skuPriceInputs, setSkuPriceInputs] = useState<Record<string, string>>(
+    {}
+  );
   const [reviewerNote, setReviewerNote] = useState("");
   const [submittingDecision, setSubmittingDecision] =
     useState<ResolvableDecision | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<ActionableErrorState | null>(
+    null
+  );
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // Cache Idempotency-Key per action attempt so rapid double-clicks reuse the exact same key.
   const idempotencyRef = useRef<{ signature: string; key: string } | null>(null);
   // Track which gate approval is currently open so router.refresh() does not clear feedback banners.
   const openedApprovalIdRef = useRef<string | null>(null);
+  const drawerPanelRef = useRef<HTMLElement>(null);
+  const closeDrawerButtonRef = useRef<HTMLButtonElement>(null);
+  const lastTriggerRef = useRef<HTMLElement | null>(null);
 
   const skuCostMetaByCode = useMemo(() => {
     const map = new Map<
       string,
-      { avg_admin_bps: number; avg_unit_shipping_idr: number; target_margin_bps: number }
+      {
+        avg_admin_bps: number;
+        avg_unit_shipping_idr: number;
+        target_margin_bps: number;
+      }
     >();
     for (const f of findings) {
       if (f.finding_type !== "MARGIN_EROSION") continue;
@@ -279,13 +336,13 @@ export function HitlReviewDrawer({
 
   const orderedApprovals = useMemo(() => {
     const byGate = new Map<GateType, HitlApproval>();
-    for (const a of approvals) {
+    for (const a of localApprovals) {
       byGate.set(a.gate_type, a);
     }
     return GATE_ORDER.map((g) => byGate.get(g)).filter(
       (item): item is HitlApproval => Boolean(item)
     );
-  }, [approvals]);
+  }, [localApprovals]);
 
   const activeApproval = useMemo(() => {
     if (!selectedGate) return null;
@@ -314,22 +371,54 @@ export function HitlReviewDrawer({
     setReviewerNote(activeApproval.reviewer_note ?? "");
     if (isNewApproval) {
       openedApprovalIdRef.current = activeApproval.id;
-      setErrorMsg(null);
+      setErrorState(null);
       setSuccessMsg(null);
       idempotencyRef.current = null;
     }
   }, [activeApproval, storeContext, activeGate3PersistedUpdates]);
 
-  // Close on Escape key.
+  // Manage drawer Escape close, Tab focus trap, and focus restoration.
   useEffect(() => {
     if (!selectedGate) return;
+    lastTriggerRef.current = document.activeElement as HTMLElement | null;
+    const focusTimer = window.setTimeout(() => {
+      closeDrawerButtonRef.current?.focus();
+    }, 30);
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         setSelectedGate(null);
+        return;
+      }
+      if (e.key === "Tab" && drawerPanelRef.current) {
+        const focusables = drawerPanelRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          eventPreventAndFocus(e, last);
+        } else if (!e.shiftKey && document.activeElement === last) {
+          eventPreventAndFocus(e, first);
+        }
       }
     };
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = prevOverflow;
+      lastTriggerRef.current?.focus?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedGate]);
 
   const activeBaselineNarrative = activeApproval
@@ -353,18 +442,24 @@ export function HitlReviewDrawer({
     if (activeApproval.gate_type === "GATE_3_SKU_PRICING") {
       const codes = Object.keys(activeBaselineSkuPrices);
       return codes.some(
-        (code) => (skuPriceInputs[code] ?? "").trim() !== activeBaselineSkuPrices[code]
+        (code) =>
+          (skuPriceInputs[code] ?? "").trim() !== activeBaselineSkuPrices[code]
       );
     }
     if (narrative.trim() !== activeBaselineNarrative.trim()) {
       return true;
     }
-    if (activeApproval.gate_type === "GATE_2_TAX_PMK37" && activeBaselineProfile) {
+    if (
+      activeApproval.gate_type === "GATE_2_TAX_PMK37" &&
+      activeBaselineProfile
+    ) {
       return (
-        storeProfile.store_name.trim() !== activeBaselineProfile.store_name.trim() ||
+        storeProfile.store_name.trim() !==
+          activeBaselineProfile.store_name.trim() ||
         storeProfile.fictional_npwp.trim() !==
           activeBaselineProfile.fictional_npwp.trim() ||
-        storeProfile.owner_name.trim() !== activeBaselineProfile.owner_name.trim() ||
+        storeProfile.owner_name.trim() !==
+          activeBaselineProfile.owner_name.trim() ||
         storeProfile.address.trim() !== activeBaselineProfile.address.trim()
       );
     }
@@ -379,9 +474,14 @@ export function HitlReviewDrawer({
     activeBaselineSkuPrices,
   ]);
 
+  function applyLocalApprovals(next: HitlApproval[]) {
+    setLocalApprovals(next);
+    onOptimisticApprovalsChange?.(next);
+  }
+
   async function handleResolve(decision: ResolvableDecision) {
     if (!activeApproval || submittingDecision) return;
-    setErrorMsg(null);
+    setErrorState(null);
     setSuccessMsg(null);
 
     let editedPayload: Record<string, unknown> | undefined;
@@ -410,9 +510,10 @@ export function HitlReviewDrawer({
           const rawVal = (skuPriceInputs[code] ?? "").trim();
           const parsed = Number(rawVal);
           if (!rawVal || !Number.isSafeInteger(parsed) || parsed <= 0) {
-            setErrorMsg(
-              `Harga SKU "${code}" harus berupa bilangan bulat positif Rupiah.`
-            );
+            setErrorState({
+              message: `Harga produk "${code}" harus angka bulat Rupiah lebih dari 0.`,
+              fix: "Hapus titik/koma atau huruf, lalu masukkan harga bulat seperti 85000.",
+            });
             return;
           }
           skuPrices[code] = parsed;
@@ -445,7 +546,36 @@ export function HitlReviewDrawer({
       };
     }
 
+    // Optimistic snapshot update so the checklist and badge respond immediately.
+    const snapshot = localApprovals;
+    const gateIdx = GATE_ORDER.indexOf(activeApproval.gate_type);
+    const nextGateType =
+      gateIdx >= 0 && gateIdx + 1 < GATE_ORDER.length
+        ? GATE_ORDER[gateIdx + 1]
+        : null;
+
+    const optimisticNext = snapshot.map((item) => {
+      if (item.id === activeApproval.id) {
+        return {
+          ...item,
+          decision,
+          reviewer_note: reviewerNote.trim() || item.reviewer_note,
+        };
+      }
+      if (
+        nextGateType &&
+        item.gate_type === nextGateType &&
+        item.decision === "QUEUED_PENDING"
+      ) {
+        return { ...item, decision: "ACTIVE_PENDING" as HitlDecision };
+      }
+      return item;
+    });
+
+    applyLocalApprovals(optimisticNext);
     setSubmittingDecision(decision);
+    setSuccessMsg("Menyimpan keputusan Anda...");
+
     try {
       const res = await fetch(
         `/api/v1/hitl/${encodeURIComponent(activeApproval.id)}/resolve`,
@@ -461,41 +591,58 @@ export function HitlReviewDrawer({
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data?.error || "Gagal menyimpan keputusan HITL Gate.");
+        throw new Error(data?.error || "Keputusan belum berhasil disimpan.");
       }
 
       const artifactLabel =
         activeApproval.gate_type === "GATE_3_SKU_PRICING" ? "CSV" : "PDF";
 
+      const serverMerged = optimisticNext.map((item) => {
+        if (item.id === activeApproval.id) {
+          return {
+            ...item,
+            ...(data.approval && typeof data.approval === "object"
+              ? data.approval
+              : {}),
+            generated_artifact_url:
+              typeof data.download_url === "string"
+                ? data.download_url
+                : item.generated_artifact_url,
+          };
+        }
+        return item;
+      });
+      applyLocalApprovals(serverMerged);
+
       if (decision === "REJECTED") {
         setSuccessMsg(
-          data.idempotent_replay
-            ? "Keputusan penolakan sudah tercatat sebelumnya (idempotent replay)."
-            : activeApproval.gate_type === "GATE_3_SKU_PRICING"
-              ? "Gate 3 ditolak tanpa mengubah harga SKU. Settlement Batch ditandai selesai."
-              : "Gate ditolak & dilewati. Alur otomatis berlanjut ke gate berikutnya."
+          activeApproval.gate_type === "GATE_3_SKU_PRICING"
+            ? "Langkah 3 dilewati tanpa mengubah harga produk. Seluruh pengecekan selesai."
+            : "Langkah dilewati. Anda bisa langsung melanjutkan langkah berikutnya."
         );
       } else if (decision === "EDITED") {
         setSuccessMsg(
-          data.idempotent_replay
-            ? "Perubahan sudah tersimpan sebelumnya (idempotent replay)."
-            : `Edit disimpan, diff tercatat di Audit Chain, dan ${artifactLabel} siap diunduh.`
+          `Perubahan tersimpan dan file ${artifactLabel} siap diunduh.`
         );
       } else {
         setSuccessMsg(
-          data.idempotent_replay
-            ? "Gate sudah disetujui sebelumnya (idempotent replay)."
-            : `Gate disetujui & dokumen ${artifactLabel} siap diunduh dari Neon.`
+          `Langkah disetujui dan file ${artifactLabel} siap diunduh.`
         );
       }
 
       router.refresh();
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : "Terjadi kesalahan jaringan saat memproses gate."
-      );
+      // Roll back optimistic state so the UI stays honest on failure.
+      applyLocalApprovals(snapshot);
+      setSuccessMsg(null);
+      setErrorState({
+        message:
+          err instanceof Error
+            ? err.message
+            : "Koneksi terputus saat menyimpan keputusan.",
+        fix: "Periksa koneksi internet Anda lalu tekan tombol Coba Simpan Lagi di bawah.",
+        retryDecision: decision,
+      });
     } finally {
       setSubmittingDecision(null);
     }
@@ -508,7 +655,7 @@ export function HitlReviewDrawer({
       return `Klaim: ${formatRupiah(asInt(nums.total_leakage_idr))}`;
     }
     if (approval.gate_type === "GATE_2_TAX_PMK37") {
-      return `YTD: ${formatRupiah(asInt(nums.ytd_total_revenue_idr))}`;
+      return `Omzet setahun: ${formatRupiah(asInt(nums.ytd_total_revenue_idr))}`;
     }
     const savedCount = skuPriceUpdates.filter(
       (u) => u.approval_id === approval.id
@@ -517,19 +664,15 @@ export function HitlReviewDrawer({
       savedCount > 0 &&
       (approval.decision === "APPROVED" || approval.decision === "EDITED")
     ) {
-      return `${savedCount} SKU tersimpan`;
+      return `${savedCount} harga produk disimpan`;
     }
-    return `${asInt(nums.eroded_sku_count)} SKU tererosi`;
+    return `${asInt(nums.eroded_sku_count)} produk untung tipis`;
   }
 
   const activePayload = activeApproval
     ? asObject(activeApproval.final_payload ?? activeApproval.proposed_payload)
     : {};
   const activeStructured = asObject(activePayload.structured_numbers);
-  const activeVerifier = asObject(
-    activeApproval?.proposed_payload?.verifier_status ??
-      activePayload.verifier_status
-  );
   const activeDownloadUrl =
     activeApproval?.generated_artifact_url &&
     (activeApproval.decision === "APPROVED" ||
@@ -546,33 +689,36 @@ export function HitlReviewDrawer({
 
   return (
     <section
-      aria-label="HITL Approval Gates"
-      className="bg-white rounded-3xl p-5 sm:p-6 border border-border-soft space-y-4"
+      aria-label="3 langkah persetujuan Anda"
+      className="space-y-4"
     >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
         <div>
-          <h2 className="text-lg font-bold text-ink flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-charcoal" />
-            3-Step Human-in-the-Loop (HITL) Action Gates
+          <h2 className="text-xl font-extrabold tracking-tight text-ink">
+            Tindakan yang perlu Anda tinjau
           </h2>
-          <p className="text-xs text-muted mt-0.5">
-            Tinjau, edit narasi/identitas toko, setujui untuk generate PDF on-the-fly, atau tolak untuk lanjut ke gate berikutnya.
+          <p className="text-xs text-muted sm:text-sm">
+            Tidak ada dokumen yang dikirim otomatis. Buka tiap langkah, cek
+            angkanya, lalu setujui atau lewati.
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-full bg-cream-soft border border-border-soft px-3 py-1 text-[11px] font-mono text-charcoal">
-          Batch: {batchStatus}
-        </span>
+        {batchStatus === "COMPLETED" && (
+          <span className="inline-flex items-center gap-1.5 self-start rounded-full bg-charcoal px-3 py-1 text-xs font-bold text-lime sm:self-auto">
+            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Semua langkah selesai
+          </span>
+        )}
       </div>
 
       {orderedApprovals.length === 0 ? (
-        <div className="rounded-2xl bg-cream/70 border border-border-soft p-5 text-sm text-muted flex items-center gap-3">
-          <Clock className="w-4 h-4 text-charcoal shrink-0" />
+        <div className="flex items-center gap-3 border-y border-border-soft py-6 text-sm text-muted">
+          <Clock className="h-4 w-4 shrink-0 text-charcoal" aria-hidden="true" />
           <span>
-            Draf 3 gerbang HITL akan muncul otomatis setelah agen menyelesaikan audit deterministik &amp; Neuro-Symbolic Verifier.
+            Daftar 3 langkah akan muncul otomatis begitu laporan selesai dihitung.
           </span>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {orderedApprovals.map((approval) => {
             const meta = GATE_META[approval.gate_type];
             const badge = decisionBadge(approval.decision);
@@ -586,16 +732,16 @@ export function HitlReviewDrawer({
             return (
               <div
                 key={approval.id}
-                className={`rounded-2xl border p-4 flex flex-col justify-between gap-4 transition-colors ${badge.cardClass}`}
+                className={`flex flex-col justify-between gap-4 rounded-2xl border p-5 transition-colors ${badge.cardClass}`}
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center justify-center w-7 h-7 rounded-xl bg-charcoal text-lime font-mono text-xs font-bold shrink-0">
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-charcoal font-mono text-xs font-bold text-lime">
                         {meta.step}
                       </span>
                       <div>
-                        <div className="text-sm font-bold text-ink leading-tight">
+                        <div className="text-sm font-bold leading-tight text-ink">
                           {meta.label}
                         </div>
                         <div className="text-[11px] text-muted">
@@ -603,46 +749,47 @@ export function HitlReviewDrawer({
                         </div>
                       </div>
                     </div>
-                    <Icon className="w-4 h-4 text-muted shrink-0" />
+                    <Icon
+                      className="h-4 w-4 shrink-0 text-muted"
+                      aria-hidden="true"
+                    />
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge.className}`}
-                    >
-                      <BadgeIcon className="w-3 h-3" />
-                      {badge.label}
-                    </span>
-                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge.className}`}
+                  >
+                    <BadgeIcon className="h-3 w-3" aria-hidden="true" />
+                    {badge.label}
+                  </span>
 
-                  <div className="rounded-xl bg-cream/80 border border-border-soft/70 px-3 py-2 font-mono text-xs text-ink tabular-nums">
+                  <p className="border-t border-border-soft pt-2.5 font-mono text-xs font-semibold text-ink tabular-nums">
                     {renderCardSummary(approval)}
-                  </div>
+                  </p>
                 </div>
 
                 <div className="flex flex-col gap-2">
                   <button
                     type="button"
                     onClick={() => setSelectedGate(approval.gate_type)}
-                    className={`w-full min-h-[42px] rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                    className={`min-h-[44px] w-full rounded-full px-4 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal focus-visible:ring-offset-2 ${
                       approval.decision === "ACTIVE_PENDING"
-                        ? "bg-charcoal text-lime hover:bg-charcoal-deep"
-                        : "bg-cream-soft text-ink hover:bg-border-soft/60 border border-border-soft"
+                        ? "bg-lime text-ink hover:bg-lime-hover"
+                        : "border border-charcoal/20 bg-cream-soft text-ink hover:bg-border-soft/60"
                     }`}
                   >
                     {approval.decision === "ACTIVE_PENDING"
-                      ? "Review & Eksekusi"
+                      ? "Tinjau & Setujui"
                       : approval.decision === "QUEUED_PENDING"
-                        ? "Pratinjau Draf"
-                        : "Lihat Detail"}
+                        ? "Lihat Draf"
+                        : "Lihat Rincian"}
                   </button>
 
                   {showDownload && approval.generated_artifact_url && (
                     <a
                       href={approval.generated_artifact_url}
-                      className="w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-lime text-ink hover:bg-lime-hover px-3 py-1.5 text-xs font-bold transition-colors"
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-charcoal px-3 text-xs font-bold text-lime transition-colors hover:bg-charcoal-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
                       {meta.downloadLabel}
                     </a>
                   )}
@@ -653,662 +800,684 @@ export function HitlReviewDrawer({
         </div>
       )}
 
-      {/* Slide-over Review Drawer / Modal */}
-      {activeApproval && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Review ${GATE_META[activeApproval.gate_type].label}`}
-        >
+      <AnimatePresence>
+        {activeApproval && (
           <div
-            className="fixed inset-0 bg-charcoal/50 backdrop-blur-[2px]"
-            onClick={() => setSelectedGate(null)}
-          />
+            key="hitl-drawer-root"
+            className="fixed inset-0 z-50 flex justify-end"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Tinjau ${GATE_META[activeApproval.gate_type].label}`}
+          >
+            <m.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
+              className="fixed inset-0 bg-charcoal/50 backdrop-blur-[2px]"
+              onClick={() => setSelectedGate(null)}
+            />
 
-          <aside className="relative z-10 w-full max-w-xl h-full bg-cream border-l border-border-soft shadow-2xl flex flex-col">
-            {/* Drawer Header */}
-            <div className="px-5 sm:px-6 py-4 bg-charcoal text-white flex items-start justify-between gap-4 shrink-0">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex rounded-full bg-lime text-ink px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-                    {GATE_META[activeApproval.gate_type].shortLabel}
-                  </span>
-                  <span className="text-[11px] font-mono text-zinc-300">
-                    {activeApproval.decision}
-                  </span>
-                </div>
-                <h3 className="text-lg font-extrabold tracking-tight">
-                  {String(
-                    activePayload.title ??
-                      GATE_META[activeApproval.gate_type].label
-                  )}
-                </h3>
-                <p className="text-[11px] text-zinc-400 font-mono break-all">
-                  approval_id: {activeApproval.id}
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Tutup panel review"
-                onClick={() => setSelectedGate(null)}
-                className="min-h-[40px] min-w-[40px] rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Scrollable Drawer Body */}
-            <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
-              {/* Verifier Badge */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-1 text-xs font-bold">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Neuro-Symbolic Verifier: Rp0 Diff
-                </span>
-                {Boolean(activeVerifier.fallback_used) && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 text-amber-900 px-3 py-1 text-xs font-semibold">
-                    Deterministic Fallback
-                  </span>
-                )}
-              </div>
-
-              {/* Feedback Banners */}
-              {errorMsg && (
-                <div className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs text-rose-900 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{errorMsg}</span>
-                </div>
-              )}
-              {successMsg && (
-                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs text-emerald-900 flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{successMsg}</span>
-                </div>
-              )}
-
-              {/* Gate 1 Content */}
-              {activeApproval.gate_type === "GATE_1_DISPUTE" && (
-                <>
-                  <div className="rounded-2xl bg-white border border-border-soft p-4 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-muted">
-                        Angka Terverifikasi (Read-Only)
-                      </span>
-                      <Lock className="w-3.5 h-3.5 text-muted" />
-                    </div>
-                    <dl className="grid grid-cols-2 gap-3 text-xs font-mono tabular-nums">
-                      <div>
-                        <dt className="font-sans text-[11px] text-muted">
-                          Total Kebocoran / Klaim
-                        </dt>
-                        <dd className="text-sm font-bold text-ink">
-                          {formatRupiah(asInt(activeStructured.total_leakage_idr))}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-sans text-[11px] text-muted">
-                          Gross Batch ({asInt(activeStructured.total_orders)} order)
-                        </dt>
-                        <dd className="text-sm font-semibold text-charcoal">
-                          {formatRupiah(asInt(activeStructured.gross_revenue_idr))}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-sans text-[11px] text-muted">
-                          Diskon Admin UMKM
-                        </dt>
-                        <dd className="text-ink">
-                          {formatRupiah(
-                            asInt(activeStructured.admin_discount_leakage_idr)
-                          )}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-sans text-[11px] text-muted">
-                          Retur COD / Selisih Ongkir
-                        </dt>
-                        <dd className="text-ink">
-                          {formatRupiah(
-                            asInt(activeStructured.cod_return_leakage_idr)
-                          )}{" "}
-                          /{" "}
-                          {formatRupiah(
-                            asInt(activeStructured.shipping_discrepancy_idr)
-                          )}
-                        </dd>
-                      </div>
-                    </dl>
+            <m.aside
+              ref={drawerPanelRef}
+              initial={{ x: "100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "100%" }}
+              transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
+              className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-border-soft bg-cream shadow-2xl"
+            >
+              <div className="flex shrink-0 items-start justify-between gap-4 bg-charcoal px-5 py-4 text-white sm:px-6">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex rounded-full bg-lime px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-ink uppercase">
+                      {GATE_META[activeApproval.gate_type].shortLabel}
+                    </span>
+                    <span className="text-[11px] font-medium text-zinc-300">
+                      {decisionText(activeApproval.decision)}
+                    </span>
                   </div>
+                  <h3 className="text-lg font-extrabold tracking-tight">
+                    {GATE_META[activeApproval.gate_type].label}
+                  </h3>
+                </div>
+                <button
+                  ref={closeDrawerButtonRef}
+                  type="button"
+                  aria-label="Tutup panel tinjauan"
+                  onClick={() => setSelectedGate(null)}
+                  className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
 
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
+              <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+                <AnimatePresence initial={false}>
+                  {errorState && (
+                    <m.div
+                      key="drawer-error"
+                      role="alert"
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+                      className="space-y-2 rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-xs text-danger"
+                    >
+                      <div className="flex items-start gap-2">
+                        <AlertCircle
+                          className="mt-0.5 h-4 w-4 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <div className="space-y-1">
+                          <p className="font-bold">{errorState.message}</p>
+                          <p>Cara memperbaiki: {errorState.fix}</p>
+                        </div>
+                      </div>
+                      {errorState.retryDecision && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleResolve(errorState.retryDecision!)
+                          }
+                          className="inline-flex min-h-[44px] items-center rounded-full bg-danger px-4 text-xs font-bold text-white"
+                        >
+                          Coba Simpan Lagi
+                        </button>
+                      )}
+                    </m.div>
+                  )}
+                  {successMsg && (
+                    <m.div
+                      key="drawer-success"
+                      role="status"
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+                      className="flex items-center gap-2 rounded-2xl bg-charcoal px-4 py-3 text-xs font-semibold text-lime"
+                    >
+                      <CheckCircle2
+                        className="h-4 w-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>{successMsg}</span>
+                    </m.div>
+                  )}
+                </AnimatePresence>
+
+                {activeApproval.gate_type === "GATE_1_DISPUTE" && (
+                  <>
+                    <div className="space-y-3 border-b border-border-soft pb-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold tracking-wide text-charcoal uppercase">
+                          Ringkasan angka (terkunci)
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink">
+                          <Lock className="h-3 w-3" aria-hidden="true" />
+                          Selisih Rp0
+                        </span>
+                      </div>
+                      <dl className="grid grid-cols-2 gap-3 font-mono text-xs tabular-nums">
+                        <div>
+                          <dt className="font-sans text-[11px] text-muted">
+                            Total klaim
+                          </dt>
+                          <dd className="text-base font-extrabold text-ink">
+                            {formatRupiah(
+                              asInt(activeStructured.total_leakage_idr)
+                            )}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="font-sans text-[11px] text-muted">
+                            Total omzet ({asInt(activeStructured.total_orders)}{" "}
+                            pesanan)
+                          </dt>
+                          <dd className="text-sm font-semibold text-charcoal">
+                            {formatRupiah(
+                              asInt(activeStructured.gross_revenue_idr)
+                            )}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="font-sans text-[11px] text-muted">
+                            Potongan admin berlebih
+                          </dt>
+                          <dd className="text-ink">
+                            {formatRupiah(
+                              asInt(activeStructured.admin_discount_leakage_idr)
+                            )}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="font-sans text-[11px] text-muted">
+                            Retur COD / Ongkir
+                          </dt>
+                          <dd className="text-ink">
+                            {formatRupiah(
+                              asInt(activeStructured.cod_return_leakage_idr)
+                            )}{" "}
+                            /{" "}
+                            {formatRupiah(
+                              asInt(activeStructured.shipping_discrepancy_idr)
+                            )}
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label
+                          htmlFor="gate1-narrative"
+                          className="text-xs font-bold text-ink"
+                        >
+                          Isi surat klaim
+                        </label>
+                        {isDirty && (
+                          <span className="text-[11px] font-semibold text-charcoal">
+                            Belum disimpan
+                          </span>
+                        )}
+                      </div>
+                      <textarea
+                        id="gate1-narrative"
+                        rows={8}
+                        value={narrative}
+                        onChange={(e) => setNarrative(e.target.value)}
+                        readOnly={!canActOnGate}
+                        className={`w-full rounded-2xl border p-3.5 text-sm leading-relaxed text-ink focus:outline-none focus:ring-2 focus:ring-charcoal ${
+                          canActOnGate
+                            ? "border-charcoal/45 bg-white"
+                            : "border-border-soft bg-cream-soft/70 text-charcoal"
+                        }`}
+                      />
+                    </div>
+                  </>
+                )}
+
+                {activeApproval.gate_type === "GATE_2_TAX_PMK37" && (
+                  <>
+                    <div className="space-y-3 border-b border-border-soft pb-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold tracking-wide text-charcoal uppercase">
+                          Hitungan batas pajak Rp500 juta
+                        </span>
+                        <Lock className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                      </div>
+                      <dl className="grid grid-cols-2 gap-3 font-mono text-xs tabular-nums">
+                        <div>
+                          <dt className="font-sans text-[11px] text-muted">
+                            Omzet setahun
+                          </dt>
+                          <dd className="text-base font-extrabold text-ink">
+                            {formatRupiah(
+                              asInt(activeStructured.ytd_total_revenue_idr)
+                            )}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="font-sans text-[11px] text-muted">
+                            Perkiraan PPh 22 (0,5%)
+                          </dt>
+                          <dd className="text-sm font-bold text-ink">
+                            {formatRupiah(
+                              asInt(activeStructured.estimated_pph22_idr)
+                            )}
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
+
+                    <div className="space-y-3 border-b border-border-soft pb-4">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-ink">
+                          Identitas toko pada surat
+                        </span>
+                        {isDirty && (
+                          <span className="text-[11px] font-semibold text-charcoal">
+                            Belum disimpan
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="gate2-store-name"
+                            className="text-[11px] font-semibold text-muted"
+                          >
+                            Nama Toko
+                          </label>
+                          <input
+                            id="gate2-store-name"
+                            type="text"
+                            value={storeProfile.store_name}
+                            onChange={(e) =>
+                              setStoreProfile((prev) => ({
+                                ...prev,
+                                store_name: e.target.value,
+                              }))
+                            }
+                            readOnly={!canActOnGate}
+                            className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="gate2-npwp"
+                            className="text-[11px] font-semibold text-muted"
+                          >
+                            Nomor NPWP
+                          </label>
+                          <input
+                            id="gate2-npwp"
+                            type="text"
+                            value={storeProfile.fictional_npwp}
+                            onChange={(e) =>
+                              setStoreProfile((prev) => ({
+                                ...prev,
+                                fictional_npwp: e.target.value,
+                              }))
+                            }
+                            readOnly={!canActOnGate}
+                            className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3 font-mono text-xs text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
+                          />
+                        </div>
+                        <div className="space-y-1 sm:col-span-2">
+                          <label
+                            htmlFor="gate2-owner"
+                            className="text-[11px] font-semibold text-muted"
+                          >
+                            Nama Pemilik
+                          </label>
+                          <input
+                            id="gate2-owner"
+                            type="text"
+                            value={storeProfile.owner_name}
+                            onChange={(e) =>
+                              setStoreProfile((prev) => ({
+                                ...prev,
+                                owner_name: e.target.value,
+                              }))
+                            }
+                            readOnly={!canActOnGate}
+                            className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
+                          />
+                        </div>
+                        <div className="space-y-1 sm:col-span-2">
+                          <label
+                            htmlFor="gate2-address"
+                            className="text-[11px] font-semibold text-muted"
+                          >
+                            Alamat Usaha
+                          </label>
+                          <input
+                            id="gate2-address"
+                            type="text"
+                            value={storeProfile.address}
+                            onChange={(e) =>
+                              setStoreProfile((prev) => ({
+                                ...prev,
+                                address: e.target.value,
+                              }))
+                            }
+                            readOnly={!canActOnGate}
+                            className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
                       <label
-                        htmlFor="gate1-narrative"
+                        htmlFor="gate2-narrative"
                         className="text-xs font-bold text-ink"
                       >
-                        Narasi Surat Banding
+                        Isi surat pernyataan pajak
                       </label>
-                      {isDirty && (
-                        <span className="text-[11px] font-semibold text-sky-700">
-                          Ada perubahan draf
-                        </span>
-                      )}
+                      <textarea
+                        id="gate2-narrative"
+                        rows={6}
+                        value={narrative}
+                        onChange={(e) => setNarrative(e.target.value)}
+                        readOnly={!canActOnGate}
+                        className={`w-full rounded-2xl border p-3.5 text-sm leading-relaxed text-ink focus:outline-none focus:ring-2 focus:ring-charcoal ${
+                          canActOnGate
+                            ? "border-charcoal/45 bg-white"
+                            : "border-border-soft bg-cream-soft/70 text-charcoal"
+                        }`}
+                      />
                     </div>
-                    <textarea
-                      id="gate1-narrative"
-                      rows={8}
-                      value={narrative}
-                      onChange={(e) => setNarrative(e.target.value)}
-                      readOnly={!canActOnGate}
-                      className={`w-full rounded-2xl border p-3.5 text-sm leading-relaxed text-ink focus:outline-none focus:ring-2 focus:ring-charcoal/20 ${
-                        canActOnGate
-                          ? "bg-white border-border-soft"
-                          : "bg-cream-soft/70 border-border-soft text-charcoal"
-                      }`}
-                    />
-                  </div>
-                </>
-              )}
+                  </>
+                )}
 
-              {/* Gate 2 Content */}
-              {activeApproval.gate_type === "GATE_2_TAX_PMK37" && (
-                <>
-                  <div className="rounded-2xl bg-white border border-border-soft p-4 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-muted">
-                        Kalkulasi Pajak PMK 37/2025 (Read-Only)
-                      </span>
-                      <Lock className="w-3.5 h-3.5 text-muted" />
-                    </div>
-                    <dl className="grid grid-cols-2 gap-3 text-xs font-mono tabular-nums">
-                      <div>
-                        <dt className="font-sans text-[11px] text-muted">
-                          Total Omzet YTD
-                        </dt>
-                        <dd className="text-sm font-bold text-ink">
-                          {formatRupiah(
-                            asInt(activeStructured.ytd_total_revenue_idr)
-                          )}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-sans text-[11px] text-muted">
-                          Estimasi PPh 22 (0,5%)
-                        </dt>
-                        <dd className="text-sm font-bold text-ink">
-                          {formatRupiah(
-                            asInt(activeStructured.estimated_pph22_idr)
-                          )}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-sans text-[11px] text-muted">
-                          YTD Prior / Batch Gross
-                        </dt>
-                        <dd className="text-ink">
-                          {formatRupiah(
-                            asInt(activeStructured.ytd_prior_revenue_idr)
-                          )}{" "}
-                          /{" "}
-                          {formatRupiah(
-                            asInt(activeStructured.batch_gross_revenue_idr)
-                          )}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="font-sans text-[11px] text-muted">
-                          Status Ambang Batas
-                        </dt>
-                        <dd className="font-bold text-charcoal">
-                          {String(activeStructured.tax_status ?? "SAFE")}
-                        </dd>
-                      </div>
-                    </dl>
-                  </div>
-
-                  <div className="rounded-2xl bg-white border border-border-soft p-4 space-y-3">
-                    <div className="flex items-center justify-between">
+                {activeApproval.gate_type === "GATE_3_SKU_PRICING" && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-ink">
-                        Identitas Toko Fiktif (Surat Pernyataan)
+                        Atur harga jual baru
                       </span>
-                      {isDirty && (
-                        <span className="text-[11px] font-semibold text-sky-700">
-                          Ada perubahan draf
-                        </span>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <label
-                          htmlFor="gate2-store-name"
-                          className="text-[11px] font-semibold text-muted"
-                        >
-                          Nama Toko
-                        </label>
-                        <input
-                          id="gate2-store-name"
-                          type="text"
-                          value={storeProfile.store_name}
-                          onChange={(e) =>
-                            setStoreProfile((prev) => ({
-                              ...prev,
-                              store_name: e.target.value,
-                            }))
-                          }
-                          readOnly={!canActOnGate}
-                          className="w-full min-h-[40px] rounded-xl border border-border-soft bg-cream/40 px-3 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-charcoal/20"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <label
-                          htmlFor="gate2-npwp"
-                          className="text-[11px] font-semibold text-muted"
-                        >
-                          NPWP Fiktif
-                        </label>
-                        <input
-                          id="gate2-npwp"
-                          type="text"
-                          value={storeProfile.fictional_npwp}
-                          onChange={(e) =>
-                            setStoreProfile((prev) => ({
-                              ...prev,
-                              fictional_npwp: e.target.value,
-                            }))
-                          }
-                          readOnly={!canActOnGate}
-                          className="w-full min-h-[40px] rounded-xl border border-border-soft bg-cream/40 px-3 text-xs font-mono text-ink focus:outline-none focus:ring-2 focus:ring-charcoal/20"
-                        />
-                      </div>
-                      <div className="space-y-1 sm:col-span-2">
-                        <label
-                          htmlFor="gate2-owner"
-                          className="text-[11px] font-semibold text-muted"
-                        >
-                          Nama Pemilik (Sintetis)
-                        </label>
-                        <input
-                          id="gate2-owner"
-                          type="text"
-                          value={storeProfile.owner_name}
-                          onChange={(e) =>
-                            setStoreProfile((prev) => ({
-                              ...prev,
-                              owner_name: e.target.value,
-                            }))
-                          }
-                          readOnly={!canActOnGate}
-                          className="w-full min-h-[40px] rounded-xl border border-border-soft bg-cream/40 px-3 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-charcoal/20"
-                        />
-                      </div>
-                      <div className="space-y-1 sm:col-span-2">
-                        <label
-                          htmlFor="gate2-address"
-                          className="text-[11px] font-semibold text-muted"
-                        >
-                          Alamat Usaha
-                        </label>
-                        <input
-                          id="gate2-address"
-                          type="text"
-                          value={storeProfile.address}
-                          onChange={(e) =>
-                            setStoreProfile((prev) => ({
-                              ...prev,
-                              address: e.target.value,
-                            }))
-                          }
-                          readOnly={!canActOnGate}
-                          className="w-full min-h-[40px] rounded-xl border border-border-soft bg-cream/40 px-3 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-charcoal/20"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="gate2-narrative"
-                      className="text-xs font-bold text-ink"
-                    >
-                      Teks Pernyataan PMK 37/2025
-                    </label>
-                    <textarea
-                      id="gate2-narrative"
-                      rows={6}
-                      value={narrative}
-                      onChange={(e) => setNarrative(e.target.value)}
-                      readOnly={!canActOnGate}
-                      className={`w-full rounded-2xl border p-3.5 text-sm leading-relaxed text-ink focus:outline-none focus:ring-2 focus:ring-charcoal/20 ${
-                        canActOnGate
-                          ? "bg-white border-border-soft"
-                          : "bg-cream-soft/70 border-border-soft text-charcoal"
-                      }`}
-                    />
-                  </div>
-                </>
-              )}
-
-              {/* Gate 3 Interactive SKU Margin Pricing Editor */}
-              {activeApproval.gate_type === "GATE_3_SKU_PRICING" && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-ink">
-                      Editor Harga SKU &amp; Simulasi Margin (Integer Rupiah)
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center rounded-full bg-cream-soft border border-border-soft px-2.5 py-0.5 text-[11px] font-mono text-charcoal">
-                        Target:{" "}
+                      <span className="font-mono text-xs text-muted">
+                        Target untung:{" "}
                         {formatBpsPercent(
                           storeContext.target_margin_bps ??
                             DEFAULT_TARGET_MARGIN_BPS
                         )}
                       </span>
-                      {activeGate3PersistedUpdates.length > 0 && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                          <CheckCircle2 className="w-3 h-3" />
-                          Tersimpan di Neon ({activeGate3PersistedUpdates.length}{" "}
-                          SKU)
-                        </span>
-                      )}
-                      {isDirty && (
-                        <span className="text-[11px] font-semibold text-sky-700">
-                          Ada perubahan harga
-                        </span>
-                      )}
                     </div>
-                  </div>
 
-                  {activeSkuItems.length === 0 ? (
-                    <div className="rounded-2xl bg-white border border-border-soft p-5 text-center text-xs text-muted">
-                      Tidak ada SKU tererosi pada batch ini. Setujui untuk menandai Settlement Batch selesai.
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {activeSkuItems.map((item, idx) => {
-                        const skuCode = String(item.sku_code ?? "");
-                        const currentPriceIdr = asInt(item.current_price_idr);
-                        const cogsIdr = asInt(item.cogs_idr);
-                        const currentMarginBps = asInt(item.current_margin_bps);
-                        const recommendedPriceIdr = asInt(
-                          item.recommended_price_idr
-                        );
-
-                        const persisted = activeGate3PersistedUpdates.find(
-                          (u) => u.sku_code === skuCode
-                        );
-                        const meta = skuCostMetaByCode.get(skuCode);
-                        const avgAdminBps =
-                          meta?.avg_admin_bps ?? SHOPEE_DISCOUNTED_ADMIN_BPS;
-                        const avgUnitShippingIdr =
-                          meta?.avg_unit_shipping_idr ?? 0;
-                        const targetMarginBps =
-                          meta?.target_margin_bps ??
-                          storeContext.target_margin_bps ??
-                          DEFAULT_TARGET_MARGIN_BPS;
-
-                        const rawInput =
-                          skuPriceInputs[skuCode] ??
-                          String(
-                            persisted?.approved_price_idr ?? recommendedPriceIdr
+                    {activeSkuItems.length === 0 ? (
+                      <div className="border-y border-border-soft py-6 text-center text-xs text-muted">
+                        Semua produk sudah memenuhi target untung. Klik Setujui
+                        untuk menyelesaikan pengecekan.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {activeSkuItems.map((item, idx) => {
+                          const skuCode = String(item.sku_code ?? "");
+                          const currentPriceIdr = asInt(item.current_price_idr);
+                          const cogsIdr = asInt(item.cogs_idr);
+                          const currentMarginBps = asInt(
+                            item.current_margin_bps
                           );
-                        const parsedPrice = Number(rawInput);
-                        const isValidPrice =
-                          rawInput.trim() !== "" &&
-                          Number.isSafeInteger(parsedPrice) &&
-                          parsedPrice > 0;
+                          const recommendedPriceIdr = asInt(
+                            item.recommended_price_idr
+                          );
 
-                        const effectivePrice = persisted
-                          ? persisted.approved_price_idr
-                          : isValidPrice
-                            ? parsedPrice
-                            : recommendedPriceIdr;
+                          const persisted = activeGate3PersistedUpdates.find(
+                            (u) => u.sku_code === skuCode
+                          );
+                          const meta = skuCostMetaByCode.get(skuCode);
+                          const avgAdminBps =
+                            meta?.avg_admin_bps ?? SHOPEE_DISCOUNTED_ADMIN_BPS;
+                          const avgUnitShippingIdr =
+                            meta?.avg_unit_shipping_idr ?? 0;
+                          const targetMarginBps =
+                            meta?.target_margin_bps ??
+                            storeContext.target_margin_bps ??
+                            DEFAULT_TARGET_MARGIN_BPS;
 
-                        const liveProjectedMarginBps = persisted
-                          ? persisted.projected_margin_bps
-                          : isValidPrice
-                            ? computeProjectedMarginBps(
-                                parsedPrice,
-                                cogsIdr,
-                                avgAdminBps,
-                                avgUnitShippingIdr
-                              )
-                            : asInt(item.projected_margin_bps);
+                          const rawInput =
+                            skuPriceInputs[skuCode] ??
+                            String(
+                              persisted?.approved_price_idr ??
+                                recommendedPriceIdr
+                            );
+                          const parsedPrice = Number(rawInput);
+                          const isValidPrice =
+                            rawInput.trim() !== "" &&
+                            Number.isSafeInteger(parsedPrice) &&
+                            parsedPrice > 0;
 
-                        const marginBadgeClass =
-                          liveProjectedMarginBps >= targetMarginBps
-                            ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                            : liveProjectedMarginBps >= 0
-                              ? "bg-amber-50 text-amber-900 border-amber-200"
-                              : "bg-rose-50 text-rose-800 border-rose-200";
+                          const effectivePrice = persisted
+                            ? persisted.approved_price_idr
+                            : isValidPrice
+                              ? parsedPrice
+                              : recommendedPriceIdr;
 
-                        const deltaIdr = effectivePrice - currentPriceIdr;
+                          const liveProjectedMarginBps = persisted
+                            ? persisted.projected_margin_bps
+                            : isValidPrice
+                              ? computeProjectedMarginBps(
+                                  parsedPrice,
+                                  cogsIdr,
+                                  avgAdminBps,
+                                  avgUnitShippingIdr
+                                )
+                              : asInt(item.projected_margin_bps);
 
-                        return (
-                          <div
-                            key={`${skuCode}-${idx}`}
-                            className="rounded-2xl bg-white border border-border-soft p-4 space-y-3"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div>
-                                <div className="font-mono text-sm font-bold text-ink">
-                                  {skuCode}
+                          const deltaIdr = effectivePrice - currentPriceIdr;
+
+                          return (
+                            <div
+                              key={`${skuCode}-${idx}`}
+                              className="space-y-3 rounded-2xl border border-charcoal/45 bg-white p-4"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <div className="font-mono text-sm font-bold text-ink">
+                                    {skuCode}
+                                  </div>
+                                  <div className="font-mono text-[11px] text-muted tabular-nums">
+                                    Admin {formatBpsPercent(avgAdminBps)} ·
+                                    Ongkir {formatRupiah(avgUnitShippingIdr)}
+                                  </div>
                                 </div>
-                                <div className="text-[11px] text-muted font-mono tabular-nums">
-                                  Admin {formatBpsPercent(avgAdminBps)} · Ongkir{" "}
-                                  {formatRupiah(avgUnitShippingIdr)}
-                                </div>
-                              </div>
-                              <span
-                                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-mono font-bold tabular-nums ${marginBadgeClass}`}
-                              >
-                                Proyeksi:{" "}
-                                {formatBpsPercent(liveProjectedMarginBps)}
-                              </span>
-                            </div>
-
-                            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
-                              <div className="rounded-xl bg-cream/70 px-2.5 py-1.5">
-                                <dt className="font-sans text-muted">Saat Ini</dt>
-                                <dd className="font-semibold text-ink">
-                                  {formatRupiah(currentPriceIdr)}
-                                </dd>
-                              </div>
-                              <div className="rounded-xl bg-cream/70 px-2.5 py-1.5">
-                                <dt className="font-sans text-muted">HPP / COGS</dt>
-                                <dd className="font-semibold text-ink">
-                                  {formatRupiah(cogsIdr)}
-                                </dd>
-                              </div>
-                              <div className="rounded-xl bg-cream/70 px-2.5 py-1.5">
-                                <dt className="font-sans text-muted">Margin Lama</dt>
-                                <dd className="font-bold text-rose-700">
-                                  {formatBpsPercent(currentMarginBps)}
-                                </dd>
-                              </div>
-                              <div className="rounded-xl bg-cream/70 px-2.5 py-1.5">
-                                <dt className="font-sans text-muted">Rekomendasi</dt>
-                                <dd className="font-bold text-charcoal">
-                                  {formatRupiah(recommendedPriceIdr)}
-                                </dd>
-                              </div>
-                            </dl>
-
-                            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pt-1">
-                              <div className="flex-1 space-y-1">
-                                <label
-                                  htmlFor={`sku-price-${idx}`}
-                                  className="block text-[11px] font-semibold text-muted"
-                                >
-                                  Approved Price (Rp)
-                                </label>
-                                <input
-                                  id={`sku-price-${idx}`}
-                                  type="number"
-                                  min={1}
-                                  step={500}
-                                  value={rawInput}
-                                  readOnly={!canActOnGate}
-                                  onChange={(e) =>
-                                    setSkuPriceInputs((prev) => ({
-                                      ...prev,
-                                      [skuCode]: e.target.value,
-                                    }))
-                                  }
-                                  className={`w-full min-h-[40px] rounded-xl border px-3 font-mono text-sm font-bold tabular-nums text-ink focus:outline-none focus:ring-2 focus:ring-charcoal/20 ${
-                                    canActOnGate
-                                      ? isValidPrice
-                                        ? "bg-white border-border-soft"
-                                        : "bg-rose-50 border-rose-300"
-                                      : "bg-cream-soft/70 border-border-soft text-charcoal"
-                                  }`}
-                                />
-                              </div>
-                              <div className="rounded-xl bg-cream-soft px-3 py-2 text-right font-mono text-xs tabular-nums shrink-0 min-h-[40px] flex flex-col justify-center">
-                                <span className="font-sans text-[10px] text-muted">
-                                  Delta Harga
-                                </span>
                                 <span
-                                  className={`font-bold ${
-                                    deltaIdr >= 0
-                                      ? "text-emerald-700"
-                                      : "text-rose-700"
+                                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                                    liveProjectedMarginBps >= targetMarginBps
+                                      ? "bg-charcoal text-lime"
+                                      : "bg-danger-soft text-danger border border-danger/30"
                                   }`}
                                 >
-                                  {deltaIdr >= 0 ? "+" : ""}
-                                  {formatRupiah(deltaIdr)}
+                                  Untung:{" "}
+                                  {formatBpsPercent(liveProjectedMarginBps)}
                                 </span>
                               </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
 
-              {/* Reviewer Note */}
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="hitl-reviewer-note"
-                  className="text-xs font-bold text-ink"
-                >
-                  Catatan Peninjau (Opsional)
-                </label>
-                <textarea
-                  id="hitl-reviewer-note"
-                  rows={2}
-                  maxLength={1000}
-                  value={reviewerNote}
-                  onChange={(e) => setReviewerNote(e.target.value)}
-                  readOnly={!canActOnGate}
-                  placeholder="Contoh: Sudah diverifikasi bersama bukti resi & faktur."
-                  className="w-full rounded-2xl border border-border-soft bg-white p-3 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-charcoal/20"
-                />
-              </div>
+                              <dl className="grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums sm:grid-cols-4">
+                                <div>
+                                  <dt className="font-sans text-muted">
+                                    Harga kini
+                                  </dt>
+                                  <dd className="font-semibold text-ink">
+                                    {formatRupiah(currentPriceIdr)}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt className="font-sans text-muted">
+                                    Modal
+                                  </dt>
+                                  <dd className="font-semibold text-ink">
+                                    {formatRupiah(cogsIdr)}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt className="font-sans text-muted">
+                                    Untung awal
+                                  </dt>
+                                  <dd className="font-bold text-danger">
+                                    {formatBpsPercent(currentMarginBps)}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt className="font-sans text-muted">
+                                    Saran
+                                  </dt>
+                                  <dd className="font-bold text-charcoal">
+                                    {formatRupiah(recommendedPriceIdr)}
+                                  </dd>
+                                </div>
+                              </dl>
 
-              {/* Human Override Diff Viewer (when already resolved as EDITED) */}
-              {activeApproval.decision === "EDITED" &&
-                activeDiffEntries.length > 0 && (
-                  <div className="rounded-2xl bg-sky-50/70 border border-sky-200 p-4 space-y-2">
-                    <div className="text-xs font-bold text-sky-900">
-                      Human Override Diff (Tercatat di Audit Chain)
-                    </div>
-                    <ul className="space-y-2 text-[11px] font-mono">
-                      {activeDiffEntries.map(([field, delta]) => {
-                        const pair = asObject(delta);
-                        return (
-                          <li
-                            key={field}
-                            className="rounded-xl bg-white border border-sky-100 p-2.5 space-y-1"
-                          >
-                            <div className="font-bold text-sky-900">{field}</div>
-                            <div className="text-rose-700 line-through break-words">
-                              {String(pair.before ?? "-")}
+                              <div className="flex flex-col justify-between gap-2 pt-1 sm:flex-row sm:items-end">
+                                <div className="flex-1 space-y-1">
+                                  <label
+                                    htmlFor={`sku-price-${idx}`}
+                                    className="block text-[11px] font-semibold text-muted"
+                                  >
+                                    Harga baru yang dipilih (Rp)
+                                  </label>
+                                  <input
+                                    id={`sku-price-${idx}`}
+                                    type="number"
+                                    min={1}
+                                    step={500}
+                                    value={rawInput}
+                                    readOnly={!canActOnGate}
+                                    onChange={(e) =>
+                                      setSkuPriceInputs((prev) => ({
+                                        ...prev,
+                                        [skuCode]: e.target.value,
+                                      }))
+                                    }
+                                    className={`min-h-[44px] w-full rounded-xl border px-3 font-mono text-sm font-bold text-ink tabular-nums focus:outline-none focus:ring-2 focus:ring-charcoal ${
+                                      canActOnGate
+                                        ? isValidPrice
+                                          ? "border-charcoal/45 bg-white"
+                                          : "border-danger bg-danger-soft"
+                                        : "border-border-soft bg-cream-soft text-charcoal"
+                                    }`}
+                                  />
+                                </div>
+                                <div className="flex min-h-[44px] shrink-0 flex-col justify-center rounded-xl bg-cream-soft px-3 py-2 text-right font-mono text-xs tabular-nums">
+                                  <span className="font-sans text-[10px] text-muted">
+                                    Selisih harga
+                                  </span>
+                                  <span
+                                    className={`font-bold ${
+                                      deltaIdr >= 0
+                                        ? "text-ink"
+                                        : "text-danger"
+                                    }`}
+                                  >
+                                    {deltaIdr >= 0 ? "+" : ""}
+                                    {formatRupiah(deltaIdr)}
+                                  </span>
+                                </div>
+                              </div>
                             </div>
-                            <div className="text-emerald-800 break-words">
-                              {String(pair.after ?? "-")}
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
-            </div>
 
-            {/* Sticky Drawer Action Footer */}
-            <div className="px-5 sm:px-6 py-4 bg-white border-t border-border-soft space-y-2.5 shrink-0">
-              {canActOnGate && (
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <button
-                    type="button"
-                    disabled={Boolean(submittingDecision)}
-                    onClick={() => handleResolve("APPROVED")}
-                    className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-charcoal text-lime hover:bg-charcoal-deep disabled:opacity-60 px-4 py-2 text-xs font-bold cursor-pointer"
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="hitl-reviewer-note"
+                    className="text-xs font-bold text-ink"
                   >
-                    {submittingDecision === "APPROVED" ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="w-4 h-4" />
-                    )}
-                    Approve &amp; Eksekusi
-                  </button>
-                  <button
-                    type="button"
-                    disabled={Boolean(submittingDecision)}
-                    onClick={() => handleResolve("EDITED")}
-                    className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-lime text-ink hover:bg-lime-hover disabled:opacity-60 px-4 py-2 text-xs font-bold cursor-pointer"
-                  >
-                    {submittingDecision === "EDITED" ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Edit3 className="w-4 h-4" />
-                    )}
-                    Simpan Edit &amp; Approve
-                  </button>
-                  <button
-                    type="button"
-                    disabled={Boolean(submittingDecision)}
-                    onClick={() => handleResolve("REJECTED")}
-                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white text-rose-700 border border-rose-200 hover:bg-rose-50 disabled:opacity-60 px-4 py-2 text-xs font-bold cursor-pointer"
-                  >
-                    {submittingDecision === "REJECTED" ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <XCircle className="w-4 h-4" />
-                    )}
-                    Reject
-                  </button>
+                    Catatan Anda (opsional)
+                  </label>
+                  <textarea
+                    id="hitl-reviewer-note"
+                    rows={2}
+                    maxLength={1000}
+                    value={reviewerNote}
+                    onChange={(e) => setReviewerNote(e.target.value)}
+                    readOnly={!canActOnGate}
+                    placeholder="Contoh: Sudah dicek dengan resi dan faktur toko."
+                    className="w-full rounded-2xl border border-charcoal/45 bg-white p-3 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
+                  />
                 </div>
-              )}
 
-              {activeDownloadUrl && (
-                <a
-                  href={activeDownloadUrl}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-lime text-ink hover:bg-lime-hover px-4 py-2.5 text-sm font-bold transition-colors"
-                >
-                  <Download className="w-4 h-4" />
-                  {GATE_META[activeApproval.gate_type].downloadLabel}
-                </a>
-              )}
+                {activeApproval.decision === "EDITED" &&
+                  activeDiffEntries.length > 0 && (
+                    <div className="space-y-2 border-t border-border-soft pt-4">
+                      <div className="text-xs font-bold text-ink">
+                        Perubahan yang Anda simpan
+                      </div>
+                      <ul className="space-y-2 font-mono text-[11px]">
+                        {activeDiffEntries.map(([field, delta]) => {
+                          const pair = asObject(delta);
+                          return (
+                            <li
+                              key={field}
+                              className="space-y-1 rounded-xl border border-charcoal/45 bg-white p-2.5"
+                            >
+                              <div className="font-bold text-ink">{field}</div>
+                              <div className="break-words text-danger line-through">
+                                {String(pair.before ?? "-")}
+                              </div>
+                              <div className="break-words font-semibold text-ink">
+                                {String(pair.after ?? "-")}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )}
+              </div>
 
-              {!canActOnGate && !activeDownloadUrl && (
-                <div className="text-xs text-muted text-center py-1">
-                  {activeApproval.decision === "REJECTED"
-                    ? activeApproval.gate_type === "GATE_3_SKU_PRICING"
-                      ? "Gate 3 ditolak sehingga tidak ada perubahan harga SKU maupun CSV yang dihasilkan."
-                      : "Gate ini ditolak sehingga dokumen PDF tidak dihasilkan."
-                    : activeApproval.decision === "QUEUED_PENDING"
-                      ? "Selesaikan gate sebelumnya terlebih dahulu untuk mengaktifkan eksekusi."
-                      : "Mode pratinjau saja."}
+              <div className="shrink-0 space-y-2.5 border-t border-charcoal/45 bg-white px-5 py-4 sm:px-6">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-charcoal">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Terverifikasi · Selisih Rp0
+                  </span>
+                  <span className="text-muted">Dicocokkan dengan angka asli</span>
                 </div>
-              )}
-            </div>
-          </aside>
-        </div>
-      )}
+
+                {canActOnGate && (
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <button
+                      type="button"
+                      disabled={Boolean(submittingDecision)}
+                      onClick={() => handleResolve("APPROVED")}
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full bg-charcoal px-4 py-2 text-xs font-bold text-lime hover:bg-charcoal-deep disabled:opacity-60"
+                    >
+                      {submittingDecision === "APPROVED" ? (
+                        <Loader2
+                          className="h-4 w-4 motion-safe:animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      Setujui
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(submittingDecision)}
+                      onClick={() => handleResolve("EDITED")}
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full bg-lime px-4 py-2 text-xs font-bold text-ink hover:bg-lime-hover disabled:opacity-60"
+                    >
+                      {submittingDecision === "EDITED" ? (
+                        <Loader2
+                          className="h-4 w-4 motion-safe:animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Edit3 className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      Simpan Perubahan
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(submittingDecision)}
+                      onClick={() => handleResolve("REJECTED")}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-danger/30 bg-white px-4 py-2 text-xs font-bold text-danger hover:bg-danger-soft disabled:opacity-60"
+                    >
+                      {submittingDecision === "REJECTED" ? (
+                        <Loader2
+                          className="h-4 w-4 motion-safe:animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <XCircle className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      Lewati
+                    </button>
+                  </div>
+                )}
+
+                {activeDownloadUrl && (
+                  <a
+                    href={activeDownloadUrl}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-lime px-4 py-2.5 text-sm font-bold text-ink transition-colors hover:bg-lime-hover"
+                  >
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    {GATE_META[activeApproval.gate_type].downloadLabel}
+                  </a>
+                )}
+
+                {!canActOnGate && !activeDownloadUrl && (
+                  <div className="py-1 text-center text-xs text-muted">
+                    {activeApproval.decision === "REJECTED"
+                      ? "Langkah ini dilewati sehingga dokumen tidak dibuat."
+                      : activeApproval.decision === "QUEUED_PENDING"
+                        ? "Selesaikan langkah sebelumnya terlebih dahulu."
+                        : "Hanya lihat."}
+                  </div>
+                )}
+              </div>
+            </m.aside>
+          </div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

@@ -366,7 +366,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Batas rate limit tercapai (maksimal 15 audit baru per jam per alamat IP). Silakan coba lagi pada jam berikutnya.",
+            "Terlalu banyak permintaan pengecekan dalam waktu singkat. Tunggu beberapa menit lalu coba lagi, atau buka kembali tautan hasil pengecekan sebelumnya.",
           limit: rate.limit,
           window_start: rate.window_start,
         },

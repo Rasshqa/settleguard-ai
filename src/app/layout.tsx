@@ -15,9 +15,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SettleGuard AI — Autonomous UMKM Settlement Audit",
+  title: "SettleGuard AI | Cek Potongan & Pajak Toko Online",
   description:
-    "Audit otomatis laporan penyelesaian Shopee & TikTok Shop, radar pajak PMK 37/2025, proteksi margin SKU, dan verifikasi neuro-simbolik Rp0 diff.",
+    "Cek otomatis potongan admin marketplace, ongkir retur COD, batas pajak Rp500 juta, dan harga jual yang mulai rugi untuk penjual Shopee dan TikTok Shop.",
 };
 
 export default function RootLayout({

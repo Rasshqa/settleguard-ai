@@ -8,16 +8,16 @@ import {
   type ReactNode,
 } from "react";
 import dynamic from "next/dynamic";
-import { Cpu, Layers } from "lucide-react";
+import { AnimatePresence, m } from "framer-motion";
+import { Layers, Pause, Play } from "lucide-react";
+import { EASE_OUT_EXPO } from "@/components/landing/LandingMotionProvider";
 import { AgentCore2D } from "@/components/workspace/AgentCore2D";
 import {
   AGENT_CORE_META,
-  getAgentCoreTotalTriangles,
   type AgentCoreState,
 } from "@/components/workspace/agent-core-types";
 
 const STORAGE_KEY = "settleguard_2d_lite";
-const TOTAL_TRIANGLES = getAgentCoreTotalTriangles();
 
 const DynamicAgentCore3D = dynamic(
   () => import("./AgentCore3D").then((mod) => mod.AgentCore3D),
@@ -37,7 +37,7 @@ interface ErrorBoundaryState {
   hasError: boolean;
 }
 
-class WebGLErrorBoundary extends Component<
+class CanvasErrorBoundary extends Component<
   ErrorBoundaryProps,
   ErrorBoundaryState
 > {
@@ -59,7 +59,7 @@ class WebGLErrorBoundary extends Component<
   }
 }
 
-function detectWebGLSupport(): boolean {
+function detectCanvas3DSupport(): boolean {
   if (typeof window === "undefined") return false;
   try {
     const canvas = document.createElement("canvas");
@@ -83,19 +83,20 @@ export function AgentCoreWrapper({
 }: AgentCoreWrapperProps) {
   const [mounted, setMounted] = useState(false);
   const [manual2DLite, setManual2DLite] = useState(false);
-  const [webglSupported, setWebglSupported] = useState(true);
+  const [paused, setPaused] = useState(false);
+  const [supported3D, setSupported3D] = useState(true);
   const [runtimeFallback, setRuntimeFallback] = useState(false);
 
   useEffect(() => {
     setMounted(true);
-    setWebglSupported(detectWebGLSupport());
+    setSupported3D(detectCanvas3DSupport());
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
       if (saved === "1" || saved === "true") {
         setManual2DLite(true);
       }
     } catch {
-      // Ignore storage access restrictions (e.g. private webviews)
+      // Storage may be restricted in private webviews.
     }
   }, []);
 
@@ -105,91 +106,113 @@ export function AgentCoreWrapper({
       try {
         window.localStorage.setItem(STORAGE_KEY, next ? "1" : "0");
       } catch {
-        // Ignore storage write errors
+        // Ignore storage write errors.
       }
       return next;
     });
   }, []);
 
-  const handleWebGLFailure = useCallback(() => {
+  const handleFallback = useCallback(() => {
     setRuntimeFallback(true);
   }, []);
 
   const meta = AGENT_CORE_META[state];
-  const use2D = !mounted || manual2DLite || !webglSupported || runtimeFallback;
-  const rendererLabel = use2D ? "2D Lite" : "3D WebGL";
+  const use2D = !mounted || manual2DLite || !supported3D || runtimeFallback;
   const badgeText =
     state === "hitl_pause" && activeGateLabel
-      ? `HITL PAUSE · ${activeGateLabel}`
+      ? `MENUNGGU ANDA · ${activeGateLabel}`
       : meta.badgeLabel;
 
   return (
     <section
-      aria-label="SettleGuard Agent Core Status"
-      className="relative rounded-3xl bg-charcoal border border-white/10 overflow-hidden p-4"
+      aria-label="Status pengecekan"
+      className="relative shrink-0 overflow-hidden rounded-3xl bg-charcoal p-4 text-white"
     >
-      <div className="flex items-start justify-between gap-2 mb-2">
+      <div className="mb-2 flex items-start justify-between gap-2">
         <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold tracking-wide uppercase ${meta.badgeClass}`}
+          >
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide ${meta.badgeClass}`}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
-              {badgeText}
-            </span>
-          </div>
-          <p className="text-[11px] text-zinc-400 leading-snug">
+              className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`}
+              aria-hidden="true"
+            />
+            {badgeText}
+          </span>
+          <p className="text-[11px] leading-snug text-zinc-300">
             {meta.subtitle}
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={toggle2DLite}
-          aria-pressed={manual2DLite}
-          title={
-            manual2DLite
-              ? "Aktifkan kembali core 3D WebGL"
-              : "Beralih ke mode ringan 2D Lite"
-          }
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition shrink-0 cursor-pointer min-h-[36px] ${
-            manual2DLite
-              ? "bg-lime text-ink border-lime-hover"
-              : "bg-white/5 text-zinc-200 border-white/15 hover:bg-white/10"
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5 shrink-0" />
-          <span>2D Lite</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setPaused((prev) => !prev)}
+            aria-pressed={paused}
+            aria-label={paused ? "Putar animasi" : "Jeda animasi"}
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/15 bg-white/5 text-zinc-200 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime"
+          >
+            {paused ? (
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={toggle2DLite}
+            aria-pressed={manual2DLite}
+            aria-label={manual2DLite ? "Gunakan tampilan 3D" : "Gunakan tampilan ringan 2D"}
+            className={`inline-flex min-h-[44px] items-center gap-1 rounded-full border px-3 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime ${
+              manual2DLite
+                ? "border-lime-hover bg-lime text-ink"
+                : "border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10"
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{manual2DLite ? "2D" : "3D"}</span>
+          </button>
+        </div>
       </div>
 
-      {/* Core Canvas Viewport */}
-      <div className="relative h-44 sm:h-48 w-full flex items-center justify-center rounded-2xl bg-charcoal-deep/90 border border-white/5 overflow-hidden">
-        {use2D ? (
-          <AgentCore2D state={state} />
-        ) : (
-          <WebGLErrorBoundary
-            fallback={<AgentCore2D state={state} />}
-            onError={handleWebGLFailure}
-          >
-            <DynamicAgentCore3D
-              state={state}
-              onContextLost={handleWebGLFailure}
-            />
-          </WebGLErrorBoundary>
-        )}
-
-        <div className="pointer-events-none absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2 text-[10px] font-mono text-zinc-400">
-          <span className="inline-flex items-center gap-1 rounded-full bg-black/45 border border-white/10 px-2 py-0.5 text-zinc-200">
-            <Cpu className="w-3 h-3 text-lime" />
-            {rendererLabel}
-            {!webglSupported && mounted ? " (Auto Fallback)" : ""}
-            {runtimeFallback ? " (Recovered)" : ""}
-          </span>
-          <span className="rounded-full bg-black/45 border border-white/10 px-2 py-0.5 tabular-nums">
-            {use2D ? "SVG Shield" : `${TOTAL_TRIANGLES} tris`}
-          </span>
-        </div>
+      <div
+        className="relative flex h-36 w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-charcoal-deep"
+        aria-hidden="true"
+      >
+        <AnimatePresence mode="wait" initial={false}>
+          {use2D ? (
+            <m.div
+              key="core-2d"
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+              className="flex h-full w-full items-center justify-center"
+            >
+              <AgentCore2D state={state} paused={paused} />
+            </m.div>
+          ) : (
+            <m.div
+              key="core-3d"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+              className="flex h-full w-full items-center justify-center"
+            >
+              <CanvasErrorBoundary
+                fallback={<AgentCore2D state={state} />}
+                onError={handleFallback}
+              >
+                <DynamicAgentCore3D
+                  state={state}
+                  paused={paused}
+                  onContextLost={handleFallback}
+                />
+              </CanvasErrorBoundary>
+            </m.div>
+          )}
+        </AnimatePresence>
       </div>
     </section>
   );

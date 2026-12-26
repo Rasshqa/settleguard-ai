@@ -956,7 +956,7 @@ export async function resolveHitlGate(
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Gagal melanjutkan checkpoint graph.";
-    warning = `Keputusan telah tersimpan di Neon, tetapi resume LangGraph dilewati: ${message}`;
+    warning = "Keputusan Anda sudah tersimpan dengan aman. Muat ulang halaman bila status langkah berikutnya belum berubah.";
     console.warn("[HITL] LangGraph resume warning:", message);
   }
 

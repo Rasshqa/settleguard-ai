@@ -7,27 +7,30 @@ import {
 
 interface AgentCore2DProps {
   state: AgentCoreState;
+  paused?: boolean;
 }
 
-export function AgentCore2D({ state }: AgentCore2DProps) {
+export function AgentCore2D({ state, paused = false }: AgentCore2DProps) {
   const meta = AGENT_CORE_META[state];
 
-  const outerSpinClass =
-    state === "auditing"
+  const outerSpinClass = paused
+    ? ""
+    : state === "auditing"
       ? "motion-safe:animate-[spin_7s_linear_infinite]"
       : state === "hitl_pause"
         ? "motion-safe:animate-[spin_18s_linear_infinite]"
         : "motion-safe:animate-[spin_28s_linear_infinite]";
 
-  const innerSpinClass =
-    state === "auditing"
+  const innerSpinClass = paused
+    ? ""
+    : state === "auditing"
       ? "motion-safe:animate-[spin_5s_linear_infinite_reverse]"
       : state === "hitl_pause"
         ? "motion-safe:animate-[spin_14s_linear_infinite_reverse]"
         : "";
 
   const pulseClass =
-    state === "auditing" || state === "hitl_pause"
+    !paused && (state === "auditing" || state === "hitl_pause")
       ? "motion-safe:animate-pulse"
       : "";
 

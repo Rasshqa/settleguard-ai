@@ -1,15 +1,15 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { m } from "framer-motion";
 import {
   AlertTriangle,
   Camera,
-  CheckCircle2,
-  Scale,
   ShieldAlert,
   TrendingDown,
   Truck,
 } from "lucide-react";
+import { EASE_OUT_EXPO } from "@/components/landing/LandingMotionProvider";
 import {
   formatBpsPercent,
   formatRupiah,
@@ -32,10 +32,10 @@ type FilterOption = "ALL" | FindingType;
 
 const FILTER_LABELS: Array<{ key: FilterOption; label: string }> = [
   { key: "ALL", label: "Semua" },
-  { key: "ADMIN_DISCOUNT_MISSING", label: "Admin UMKM" },
+  { key: "ADMIN_DISCOUNT_MISSING", label: "Admin" },
   { key: "COD_RETURN_OVERCHARGE", label: "Retur COD" },
-  { key: "SHIPPING_DISCREPANCY", label: "Selisih Ongkir" },
-  { key: "MARGIN_EROSION", label: "Erosi Margin" },
+  { key: "SHIPPING_DISCREPANCY", label: "Ongkir" },
+  { key: "MARGIN_EROSION", label: "Untung Tipis" },
 ];
 
 const FINDING_META: Record<
@@ -43,23 +43,23 @@ const FINDING_META: Record<
   { label: string; badgeClass: string; Icon: typeof ShieldAlert }
 > = {
   ADMIN_DISCOUNT_MISSING: {
-    label: "Diskon Admin UMKM",
+    label: "Potongan Admin Kelebihan",
     badgeClass: "bg-lime text-ink",
     Icon: ShieldAlert,
   },
   COD_RETURN_OVERCHARGE: {
-    label: "Retur COD",
-    badgeClass: "bg-amber-100 text-amber-900",
+    label: "Ongkir Retur COD",
+    badgeClass: "bg-charcoal text-white",
     Icon: AlertTriangle,
   },
   SHIPPING_DISCREPANCY: {
-    label: "Selisih Ongkir",
-    badgeClass: "bg-sky-100 text-sky-900",
+    label: "Selisih Berat Ongkir",
+    badgeClass: "bg-cream-soft text-ink border border-charcoal/20",
     Icon: Truck,
   },
   MARGIN_EROSION: {
-    label: "Erosi Margin SKU",
-    badgeClass: "bg-rose-100 text-rose-900",
+    label: "Untung Produk Tipis",
+    badgeClass: "bg-danger-soft text-danger border border-danger/30",
     Icon: TrendingDown,
   },
 };
@@ -102,209 +102,83 @@ export function FindingsAndRadarView({
     )
   );
 
-  const taxBadge =
-    summary.tax_status === "EXCEEDED_THRESHOLD"
-      ? {
-          label: "EXCEEDED_THRESHOLD",
-          text: "Melebihi Batas Rp500 Juta",
-          className: "bg-rose-100 text-rose-900 border-rose-200",
-        }
-      : summary.tax_status === "APPROACHING_THRESHOLD"
-        ? {
-            label: "APPROACHING_THRESHOLD",
-            text: "Mendekati Batas Rp500 Juta",
-            className: "bg-amber-100 text-amber-900 border-amber-200",
-          }
-        : {
-            label: "SAFE",
-            text: "Aman di Bawah Rp400 Juta",
-            className: "bg-emerald-100 text-emerald-900 border-emerald-200",
-          };
-
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       {!hideSummaryAndRadar && (
-        <>
-          {/* Deterministic Summary KPI Strip */}
-          <section className="bg-white rounded-3xl p-6 border border-border-soft space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-lg font-bold text-ink">
-              Deterministic Summary
-            </h2>
-            <p className="text-xs text-muted">
-              Perhitungan integer Rupiah &amp; basis points (selisih float Rp0)
-            </p>
-          </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-cream-soft border border-border-soft px-3 py-1 text-xs font-semibold text-charcoal">
-            <Scale className="w-3.5 h-3.5" />
-            {findings.length} Audit Findings
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          <div className="rounded-2xl bg-charcoal text-white p-4">
-            <div className="text-[11px] uppercase tracking-wider text-zinc-400">
-              Total Kebocoran
+        <section className="space-y-4 border-b border-border-soft pb-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-bold text-ink">
+                Pantauan batas pajak Rp500 juta
+              </h2>
+              <p className="text-xs text-muted">
+                Omzet tahun ini ditambah laporan ini dibandingkan batas bebas
+                pajak UMKM.
+              </p>
             </div>
-            <div className="mt-1 text-lg font-bold font-mono tabular-nums text-lime">
-              {formatRupiah(summary.total_leakage_idr)}
-            </div>
+            <span className="font-mono text-sm font-bold text-ink tabular-nums">
+              {formatBpsPercent(thresholdBps)}
+            </span>
           </div>
 
-          <div className="rounded-2xl bg-cream/70 border border-border-soft p-4">
-            <div className="text-[11px] uppercase tracking-wider text-muted">
-              Admin UMKM 3/2026
-            </div>
-            <div className="mt-1 text-base font-bold font-mono tabular-nums text-ink">
-              {formatRupiah(summary.admin_discount_leakage_idr)}
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-cream/70 border border-border-soft p-4">
-            <div className="text-[11px] uppercase tracking-wider text-muted">
-              Retur COD
-            </div>
-            <div className="mt-1 text-base font-bold font-mono tabular-nums text-ink">
-              {formatRupiah(summary.cod_return_leakage_idr)}
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-cream/70 border border-border-soft p-4">
-            <div className="text-[11px] uppercase tracking-wider text-muted">
-              Selisih Ongkir
-            </div>
-            <div className="mt-1 text-base font-bold font-mono tabular-nums text-ink">
-              {formatRupiah(summary.shipping_discrepancy_idr)}
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-cream/70 border border-border-soft p-4">
-            <div className="text-[11px] uppercase tracking-wider text-muted">
-              SKU Margin Terkikis
-            </div>
-            <div className="mt-1 text-base font-bold font-mono tabular-nums text-ink">
-              {summary.eroded_sku_count} SKU
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* PMK 37/2025 Tax Threshold Radar */}
-      <section className="bg-white rounded-3xl p-6 border border-border-soft space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-ink">
-              Tax Threshold Radar (PMK 37/2025)
-            </h2>
-            <p className="text-xs text-muted">
-              Akumulasi omzet YTD sebelumnya ditambah omzet bruto Settlement Batch
-              terhadap batas bebas PPh 22 Rp500.000.000
-            </p>
-          </div>
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${taxBadge.className}`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            {taxBadge.text}
-          </span>
-        </div>
-
-        <div className="space-y-2 pt-1">
-          <div className="relative h-5 w-full rounded-full overflow-hidden flex border border-border-soft">
+          <div className="relative h-3 w-full overflow-hidden rounded-full bg-cream-soft">
             <div
-              className="h-full bg-emerald-200/80"
-              style={{ width: "66%" }}
-              title="Safe (< Rp400.000.000)"
-            />
-            <div
-              className="h-full bg-amber-200/90 border-l border-white"
-              style={{ width: "17%" }}
-              title="Approaching (Rp400.000.000 – Rp500.000.000)"
-            />
-            <div
-              className="h-full bg-rose-200/90 border-l border-white"
-              style={{ width: "17%" }}
-              title="Exceeded (> Rp500.000.000)"
-            />
-            <div
-              className="absolute top-0 bottom-0 w-1 bg-charcoal shadow"
-              style={{ left: `calc(${markerLeftPct}% - 2px)` }}
-              aria-label={`Posisi YTD ${formatRupiah(summary.ytd_total_revenue_idr)}`}
+              className={`h-full rounded-full ${
+                summary.tax_status === "EXCEEDED_THRESHOLD"
+                  ? "bg-danger"
+                  : "bg-charcoal"
+              }`}
+              style={{ width: `${markerLeftPct}%` }}
             />
           </div>
-
-          <div className="relative flex justify-between text-[11px] font-mono tabular-nums text-muted">
+          <div className="flex justify-between font-mono text-[11px] text-muted tabular-nums">
             <span>Rp0</span>
-            <span className="hidden sm:inline">Rp400 Jt (Waspada)</span>
-            <span className="font-semibold text-ink">Rp500 Jt (Batas PMK 37)</span>
+            <span>Batas Rp500.000.000</span>
             <span>Rp600 Jt</span>
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-1">
-          <div className="rounded-2xl bg-cream/70 border border-border-soft p-3.5">
-            <div className="text-[11px] text-muted">YTD Sebelumnya</div>
-            <div className="font-mono text-sm font-semibold tabular-nums text-ink">
-              {formatRupiah(summary.ytd_prior_revenue_idr)}
-            </div>
-          </div>
-          <div className="rounded-2xl bg-cream/70 border border-border-soft p-3.5">
-            <div className="text-[11px] text-muted">Omzet Batch Ini</div>
-            <div className="font-mono text-sm font-semibold tabular-nums text-ink">
-              {formatRupiah(summary.gross_revenue_idr)}
-            </div>
-          </div>
-          <div className="rounded-2xl bg-cream/70 border border-border-soft p-3.5">
-            <div className="text-[11px] text-muted">Total YTD (% Batas)</div>
-            <div className="font-mono text-sm font-bold tabular-nums text-ink">
-              {formatRupiah(summary.ytd_total_revenue_idr)}{" "}
-              <span className="text-xs font-normal text-muted">
-                ({formatBpsPercent(thresholdBps)})
-              </span>
-            </div>
-          </div>
-          <div className="rounded-2xl bg-cream/70 border border-border-soft p-3.5">
-            <div className="text-[11px] text-muted">
-              Estimasi PPh 22 (0,5% / 50 bps)
-            </div>
-            <div className="font-mono text-sm font-bold tabular-nums text-ink">
-              {formatRupiah(summary.estimated_pph22_idr)}
-            </div>
-          </div>
-        </div>
-      </section>
-        </>
+        </section>
       )}
 
-      {/* Audit Findings List */}
-      <section className="bg-white rounded-3xl p-6 border border-border-soft space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <section className="space-y-5">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
-            <h2 className="text-lg font-bold text-ink">
-              Daftar Audit Findings
-            </h2>
-            <p className="text-xs text-muted">
-              Rincian temuan deterministik beserta referensi regulasi &amp; bukti
-              timbang
+            <h2 className="text-lg font-bold text-ink">Daftar temuan selisih</h2>
+            <p className="text-xs text-muted sm:text-sm">
+              Rincian setiap pesanan yang terdeteksi kelebihan potong atau
+              untung terlalu tipis.
             </p>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div
+            className="flex flex-wrap gap-1.5"
+            role="group"
+            aria-label="Filter jenis temuan"
+          >
             {FILTER_LABELS.map(({ key, label }) => {
               const active = activeFilter === key;
               return (
                 <button
                   key={key}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setActiveFilter(key)}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`relative min-h-[44px] rounded-full px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal ${
                     active
-                      ? "bg-charcoal text-lime"
+                      ? "text-lime"
                       : "bg-cream-soft text-charcoal hover:bg-border-soft"
                   }`}
                 >
-                  {label}{" "}
-                  <span className="font-mono opacity-80">{counts[key]}</span>
+                  {active && (
+                    <m.span
+                      layoutId="findings-filter-pill"
+                      transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-full bg-charcoal"
+                    />
+                  )}
+                  <span className="relative z-10">
+                    {label}{" "}
+                    <span className="font-mono opacity-85">{counts[key]}</span>
+                  </span>
                 </button>
               );
             })}
@@ -312,11 +186,29 @@ export function FindingsAndRadarView({
         </div>
 
         {filteredFindings.length === 0 ? (
-          <div className="rounded-2xl bg-cream/70 border border-border-soft p-5 text-sm text-muted">
-            Tidak ada Audit Finding pada filter ini.
+          <div className="flex flex-col justify-between gap-3 border-y border-border-soft py-8 text-sm text-muted sm:flex-row sm:items-center">
+            <div className="space-y-1">
+              <p className="font-bold text-ink">
+                Tidak ada temuan pada pilihan ini.
+              </p>
+              <p>
+                {activeFilter === "ALL"
+                  ? "Laporan ini belum memiliki temuan selisih, atau masih menunggu proses hitung selesai."
+                  : `Tidak ada temuan kategori ${FILTER_LABELS.find((f) => f.key === activeFilter)?.label}.`}
+              </p>
+            </div>
+            {activeFilter !== "ALL" && (
+              <button
+                type="button"
+                onClick={() => setActiveFilter("ALL")}
+                className="inline-flex min-h-[44px] shrink-0 items-center self-start rounded-full bg-charcoal px-4 text-xs font-bold text-lime transition-colors hover:bg-charcoal-deep sm:self-auto"
+              >
+                Tampilkan Semua Temuan
+              </button>
+            )}
           </div>
         ) : (
-          <div className="divide-y divide-border-soft/80">
+          <div className="divide-y divide-border-soft border-t border-border-soft">
             {filteredFindings.map((finding) => {
               const meta = FINDING_META[finding.finding_type];
               const Icon = meta.Icon;
@@ -326,7 +218,6 @@ export function FindingsAndRadarView({
               const tracking = details.tracking_number
                 ? String(details.tracking_number)
                 : null;
-              const source = details.source ? String(details.source) : null;
               const cogsEstimated = Boolean(details.cogs_estimated);
               const billedGram =
                 typeof details.billed_weight_gram === "number"
@@ -346,49 +237,42 @@ export function FindingsAndRadarView({
                   : null;
 
               return (
-                <article
+                <m.article
                   key={finding.id}
-                  className="py-4 first:pt-1 last:pb-1 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
+                  className="flex flex-col justify-between gap-4 py-5 lg:flex-row lg:items-center"
                 >
-                  <div className="space-y-1.5 min-w-0">
+                  <div className="min-w-0 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${meta.badgeClass}`}
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${meta.badgeClass}`}
                       >
-                        <Icon className="w-3 h-3" />
+                        <Icon className="h-3 w-3" aria-hidden="true" />
                         {meta.label}
                       </span>
                       {finding.regulation_ref && (
-                        <span className="rounded-full bg-cream-soft border border-border-soft px-2.5 py-0.5 text-[11px] font-medium text-charcoal">
+                        <span className="text-xs font-medium text-muted">
                           {finding.regulation_ref}
                         </span>
                       )}
-                      {source === "local_fallback" && (
-                        <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-mono font-semibold text-amber-800">
-                          local_fallback
-                        </span>
-                      )}
-                      {source === "biteship_live" && (
-                        <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-mono font-semibold text-emerald-800">
-                          biteship_live
-                        </span>
-                      )}
                       {cogsEstimated && (
-                        <span className="rounded-full bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-[10px] font-mono font-semibold text-zinc-700">
-                          cogs_estimated
+                        <span className="rounded-full bg-cream-soft px-2 py-0.5 text-[10px] font-semibold text-muted">
+                          Modal perkiraan
                         </span>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted font-mono">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted">
                       {orderId && (
                         <span>
-                          Order: <strong className="text-ink">{orderId}</strong>
+                          Pesanan: <strong className="text-ink">{orderId}</strong>
                         </span>
                       )}
                       {skuCode && (
                         <span>
-                          SKU: <strong className="text-ink">{skuCode}</strong>
+                          Produk: <strong className="text-ink">{skuCode}</strong>
                         </span>
                       )}
                       {tracking && (
@@ -400,14 +284,14 @@ export function FindingsAndRadarView({
                         <span>
                           Berat: {billedGram}g ditagih vs{" "}
                           <strong className="text-ink">{actualGram}g</strong>{" "}
-                          aktual
+                          asli
                         </span>
                       )}
                       {currentMarginBps !== null &&
                         projectedMarginBps !== null && (
                           <span>
-                            Margin: {formatBpsPercent(currentMarginBps)} →{" "}
-                            <strong className="text-emerald-700">
+                            Untung: {formatBpsPercent(currentMarginBps)} ke{" "}
+                            <strong className="text-ink">
                               {formatBpsPercent(projectedMarginBps)}
                             </strong>
                           </span>
@@ -420,30 +304,30 @@ export function FindingsAndRadarView({
                           <button
                             type="button"
                             onClick={() => onInspectEvidence(finding)}
-                            className="inline-flex items-center gap-1.5 rounded-full bg-charcoal hover:bg-charcoal-deep text-lime px-3 py-1.5 text-[11px] font-bold transition cursor-pointer min-h-[34px]"
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-charcoal px-4 text-xs font-bold text-lime transition-colors hover:bg-charcoal-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal"
                           >
-                            <Camera className="w-3.5 h-3.5" />
-                            Lihat Bukti Foto
+                            <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                            Lihat Foto Resi
                           </button>
                         </div>
                       )}
                   </div>
 
-                  <div className="grid grid-cols-3 gap-4 shrink-0 text-right font-mono text-xs tabular-nums">
+                  <div className="grid shrink-0 grid-cols-3 gap-4 text-right font-mono text-xs tabular-nums">
                     <div>
-                      <div className="font-sans text-[10px] uppercase tracking-wider text-muted">
+                      <div className="font-sans text-[11px] text-muted">
                         {finding.finding_type === "MARGIN_EROSION"
-                          ? "Harga Saat Ini"
-                          : "Aktual"}
+                          ? "Harga Kini"
+                          : "Dipotong"}
                       </div>
                       <div className="font-medium text-ink">
                         {formatRupiah(finding.actual_amount_idr)}
                       </div>
                     </div>
                     <div>
-                      <div className="font-sans text-[10px] uppercase tracking-wider text-muted">
+                      <div className="font-sans text-[11px] text-muted">
                         {finding.finding_type === "MARGIN_EROSION"
-                          ? "Rekomendasi"
+                          ? "Saran Baru"
                           : "Seharusnya"}
                       </div>
                       <div className="font-medium text-charcoal">
@@ -451,17 +335,15 @@ export function FindingsAndRadarView({
                       </div>
                     </div>
                     <div>
-                      <div className="font-sans text-[10px] uppercase tracking-wider text-muted">
-                        {finding.finding_type === "MARGIN_EROSION"
-                          ? "Kenaikan"
-                          : "Selisih"}
+                      <div className="font-sans text-[11px] text-muted">
+                        Selisih
                       </div>
-                      <div className="font-bold text-rose-700">
+                      <div className="font-bold text-ink">
                         {formatRupiah(finding.discrepancy_idr)}
                       </div>
                     </div>
                   </div>
-                </article>
+                </m.article>
               );
             })}
           </div>

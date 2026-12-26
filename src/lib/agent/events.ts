@@ -15,7 +15,7 @@ export interface AgentSseEvent {
   timestamp: string;
   badges?: Array<{
     label: string;
-    tone: "lime" | "emerald" | "amber" | "sky" | "red" | "zinc";
+    tone: "lime" | "neutral" | "danger" | "emerald" | "amber" | "sky" | "red" | "zinc";
   }>;
   payload?: Record<string, unknown>;
 }

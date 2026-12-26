@@ -1,20 +1,23 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
+import { AnimatePresence, m } from "framer-motion";
 import {
-  Camera,
+  Activity,
+  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
-  Cpu,
-  Database,
   FileSpreadsheet,
-  LayoutDashboard,
   Lock,
   Plus,
   ShieldCheck,
-  Store,
   TrendingUp,
 } from "lucide-react";
+import {
+  EASE_OUT_EXPO,
+  MotionProvider,
+} from "@/components/landing/LandingMotionProvider";
 import { AgentCoreWrapper } from "@/components/workspace/AgentCoreWrapper";
 import {
   mapBatchStatusToAgentCoreState,
@@ -32,6 +35,7 @@ import {
   type AuditFinding,
   type BatchStatus,
   type DeterministicSummary,
+  type GateType,
   type HitlApproval,
   type PresetType,
   type SettlementTransaction,
@@ -71,48 +75,48 @@ export interface WorkspaceShellProps {
   rawIngest: WorkspaceRawIngestMeta | null;
 }
 
-type WorkspaceTab = "findings" | "margin" | "audit";
-type MobilePane = "console" | "financial";
+type WorkspaceTab = "findings" | "margin" | "audit" | "process";
 
 const PMK37_THRESHOLD_IDR = 500_000_000;
 const RADAR_MAX_SCALE_IDR = 600_000_000;
 
-function formatPresetBadge(preset: PresetType): string {
-  switch (preset) {
-    case "standard":
-      return "Standard Demo";
-    case "schema_drift":
-      return "Schema Drift";
-    default:
-      return "Custom";
-  }
-}
+const GATE_ORDER: GateType[] = [
+  "GATE_1_DISPUTE",
+  "GATE_2_TAX_PMK37",
+  "GATE_3_SKU_PRICING",
+];
+
+const GATE_SHORT_NAMES: Record<GateType, string> = {
+  GATE_1_DISPUTE: "1. Surat Klaim",
+  GATE_2_TAX_PMK37: "2. Surat Pajak",
+  GATE_3_SKU_PRICING: "3. Harga Produk",
+};
 
 function getBatchStatusBadge(status: BatchStatus) {
   switch (status) {
     case "PROCESSING":
       return {
-        label: "PROCESSING",
-        className: "bg-lime/20 text-lime border-lime/40",
-        dotClass: "bg-lime animate-pulse",
+        label: "Menghitung",
+        className: "bg-lime text-ink",
+        dotClass: "bg-ink motion-safe:animate-pulse",
       };
     case "WAITING_HITL":
       return {
-        label: "WAITING HITL",
-        className: "bg-amber-500/20 text-amber-300 border-amber-400/40",
-        dotClass: "bg-amber-400 animate-pulse",
+        label: "Menunggu Anda",
+        className: "bg-charcoal text-lime",
+        dotClass: "bg-lime",
       };
     case "COMPLETED":
       return {
-        label: "COMPLETED",
-        className: "bg-emerald-500/20 text-emerald-300 border-emerald-400/40",
-        dotClass: "bg-emerald-400",
+        label: "Selesai",
+        className: "bg-charcoal text-lime",
+        dotClass: "bg-lime",
       };
     default:
       return {
-        label: status,
-        className: "bg-rose-500/20 text-rose-300 border-rose-400/40",
-        dotClass: "bg-rose-400",
+        label: "Perlu Dicek",
+        className: "bg-danger-soft text-danger border border-danger/30",
+        dotClass: "bg-danger",
       };
   }
 }
@@ -125,31 +129,70 @@ export function WorkspaceShell({
   deterministicSummary,
   hitlApprovals,
   skuPriceUpdates,
-  rawIngest,
 }: WorkspaceShellProps) {
   const [coreState, setCoreState] = useState<AgentCoreState>(() =>
     mapBatchStatusToAgentCoreState(batch.status)
   );
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("findings");
-  const [mobilePane, setMobilePane] = useState<MobilePane>(
-    batch.status === "PROCESSING" ? "console" : "financial"
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(
+    batch.status === "PROCESSING" ? "process" : "findings"
   );
+  const [selectedGate, setSelectedGate] = useState<GateType | null>(null);
+  const [optimisticApprovals, setOptimisticApprovals] =
+    useState<HitlApproval[]>(hitlApprovals);
   const [inspectedFinding, setInspectedFinding] = useState<AuditFinding | null>(
     null
   );
+  const tabRefs = useRef<Record<WorkspaceTab, HTMLButtonElement | null>>({
+    findings: null,
+    margin: null,
+    audit: null,
+    process: null,
+  });
 
-  const activeGateLabel = useMemo(() => {
-    const active = hitlApprovals.find((a) => a.decision === "ACTIVE_PENDING");
-    if (!active) return null;
-    if (active.gate_type === "GATE_1_DISPUTE") return "GATE 1";
-    if (active.gate_type === "GATE_2_TAX_PMK37") return "GATE 2";
-    return "GATE 3";
-  }, [hitlApprovals]);
+  // Sync when server refreshes approvals.
+  const serverSignature = hitlApprovals
+    .map((a) => `${a.id}:${a.decision}:${a.generated_artifact_url ?? ""}`)
+    .join("|");
+  const [lastServerSig, setLastServerSig] = useState(serverSignature);
+  if (serverSignature !== lastServerSig) {
+    setLastServerSig(serverSignature);
+    setOptimisticApprovals(hitlApprovals);
+  }
 
-  const shippingFindings = useMemo(
-    () => findings.filter((f) => f.finding_type === "SHIPPING_DISCREPANCY"),
-    [findings]
+  const orderedApprovals = useMemo(() => {
+    const map = new Map<GateType, HitlApproval>();
+    for (const a of optimisticApprovals) {
+      map.set(a.gate_type, a);
+    }
+    return GATE_ORDER.map((g) => map.get(g)).filter(
+      (item): item is HitlApproval => Boolean(item)
+    );
+  }, [optimisticApprovals]);
+
+  const activeApproval = useMemo(
+    () => orderedApprovals.find((a) => a.decision === "ACTIVE_PENDING") ?? null,
+    [orderedApprovals]
   );
+
+  const completedStepCount = useMemo(
+    () =>
+      orderedApprovals.filter(
+        (a) =>
+          a.decision === "APPROVED" ||
+          a.decision === "EDITED" ||
+          a.decision === "REJECTED"
+      ).length,
+    [orderedApprovals]
+  );
+
+  const effectiveBatchStatus: BatchStatus =
+    orderedApprovals.length === 3 && completedStepCount === 3
+      ? "COMPLETED"
+      : batch.status;
+
+  const activeGateLabel = activeApproval
+    ? GATE_SHORT_NAMES[activeApproval.gate_type]
+    : null;
 
   const inspectedTx = useMemo(() => {
     if (!inspectedFinding) return null;
@@ -192,6 +235,7 @@ export function WorkspaceShell({
     };
   }, [batch, deterministicSummary, storeContext.ytd_prior_revenue_idr]);
 
+  const statusBadge = getBatchStatusBadge(effectiveBatchStatus);
   const thresholdBps = Math.floor(
     (effectiveSummary.ytd_total_revenue_idr * 10000) / PMK37_THRESHOLD_IDR
   );
@@ -205,603 +249,395 @@ export function WorkspaceShell({
     )
   );
 
-  const taxBadge =
-    effectiveSummary.tax_status === "EXCEEDED_THRESHOLD"
-      ? {
-          text: "Melebihi Batas Rp500 Juta",
-          className: "bg-rose-100 text-rose-900 border-rose-200",
-        }
-      : effectiveSummary.tax_status === "APPROACHING_THRESHOLD"
-        ? {
-            text: "Mendekati Batas Rp500 Juta",
-            className: "bg-amber-100 text-amber-900 border-amber-200",
-          }
-        : {
-            text: "Aman di Bawah Rp400 Juta",
-            className: "bg-emerald-100 text-emerald-900 border-emerald-200",
-          };
+  const tabs: Array<{
+    key: WorkspaceTab;
+    label: string;
+    count?: number;
+    Icon: typeof FileSpreadsheet;
+  }> = [
+    {
+      key: "findings",
+      label: "Temuan Selisih",
+      count: findings.length,
+      Icon: FileSpreadsheet,
+    },
+    {
+      key: "margin",
+      label: "Harga Produk",
+      count: effectiveSummary.eroded_sku_count || undefined,
+      Icon: TrendingUp,
+    },
+    {
+      key: "audit",
+      label: "Riwayat & Bukti",
+      Icon: Lock,
+    },
+    {
+      key: "process",
+      label: "Proses Sistem",
+      Icon: Activity,
+    },
+  ];
 
-  const statusBadge = getBatchStatusBadge(batch.status);
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const keys = tabs.map((t) => t.key);
+    const currentIndex = keys.indexOf(activeTab);
+    let nextKey: WorkspaceTab | null = null;
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      nextKey = keys[(currentIndex + 1) % keys.length];
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      nextKey = keys[(currentIndex - 1 + keys.length) % keys.length];
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      nextKey = keys[0];
+    } else if (event.key === "End") {
+      event.preventDefault();
+      nextKey = keys[keys.length - 1];
+    }
+    if (nextKey) {
+      setActiveTab(nextKey);
+      tabRefs.current[nextKey]?.focus();
+    }
+  };
+
+  const progressPct =
+    orderedApprovals.length > 0
+      ? Math.round((completedStepCount / orderedApprovals.length) * 100)
+      : effectiveBatchStatus === "PROCESSING"
+        ? 15
+        : 0;
 
   return (
-    <div className="min-h-screen bg-cream text-ink overflow-x-hidden">
-      {/* Compact Top Workspace Header */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-charcoal-deep text-white">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-2 shrink-0 group focus:outline-none focus-visible:ring-2 focus-visible:ring-lime rounded-lg"
-            >
-              <span className="w-8 h-8 rounded-xl bg-lime text-ink flex items-center justify-center font-extrabold">
-                <ShieldCheck className="w-4 h-4" />
-              </span>
-              <span className="hidden sm:inline font-extrabold tracking-tight text-sm text-white group-hover:text-lime transition">
-                SettleGuard AI
-              </span>
-            </Link>
+    <MotionProvider>
+      <div className="min-h-screen overflow-x-clip bg-cream text-ink">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-full focus:bg-charcoal focus:px-4 focus:text-sm focus:font-semibold focus:text-lime focus:outline-none focus:ring-2 focus:ring-lime"
+        >
+          Langsung ke konten utama
+        </a>
 
-            <span className="hidden md:inline-block h-5 w-px bg-white/15 shrink-0" />
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <h1 className="text-xs sm:text-sm font-bold text-white truncate">
-                  {storeContext.store_name}
-                </h1>
-                <span className="hidden sm:inline-flex items-center rounded-full bg-white/10 border border-white/15 px-2 py-0.5 text-[10px] font-mono font-semibold text-zinc-200 shrink-0">
-                  {formatPresetBadge(batch.preset_type)}
+        <header className="sticky top-0 z-30 border-b border-border-soft bg-cream/95 backdrop-blur-md">
+          <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <Link
+                href="/"
+                aria-label="Kembali ke beranda SettleGuard AI"
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full pr-2 text-sm font-extrabold text-ink transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal"
+              >
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-charcoal text-lime">
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span className="hidden sm:inline">SettleGuard AI</span>
+              </Link>
+              <span className="hidden h-5 w-px bg-border-soft sm:inline-block" />
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="truncate text-sm font-bold text-ink">
+                  {batch.store_name}
+                </span>
+                <span
+                  className={`hidden shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold sm:inline-flex ${statusBadge.className}`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${statusBadge.dotClass}`}
+                    aria-hidden="true"
+                  />
+                  {statusBadge.label}
                 </span>
               </div>
-              <p className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono text-zinc-400 truncate">
-                <FileSpreadsheet className="w-3 h-3 shrink-0" />
-                <span className="truncate">{batch.file_name}</span>
-              </p>
             </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <span
-              className={`hidden md:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wide ${statusBadge.className}`}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${statusBadge.dotClass}`} />
-              {statusBadge.label}
-            </span>
 
             <Link
               href="/workspace"
-              className="inline-flex items-center gap-1.5 rounded-full bg-lime hover:bg-lime-hover text-ink px-3.5 py-2 text-xs font-bold transition min-h-[40px] shrink-0"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-charcoal/20 bg-white px-4 text-xs font-bold text-ink transition-colors hover:bg-cream-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Audit Baru</span>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Cek Baru</span>
             </Link>
           </div>
-        </div>
-      </header>
+        </header>
 
-      {/* Mobile Pane Switcher */}
-      <div className="lg:hidden sticky top-16 z-20 bg-cream/95 backdrop-blur border-b border-border-soft px-4 py-2.5">
-        <div className="grid grid-cols-2 gap-2 rounded-full bg-cream-soft p-1 border border-border-soft">
-          <button
-            type="button"
-            onClick={() => setMobilePane("financial")}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold transition min-h-[44px] cursor-pointer ${
-              mobilePane === "financial"
-                ? "bg-charcoal text-lime shadow-sm"
-                : "text-charcoal hover:bg-white/60"
-            }`}
-          >
-            <LayoutDashboard className="w-4 h-4 shrink-0" />
-            <span>Workspace</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobilePane("console")}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold transition min-h-[44px] cursor-pointer ${
-              mobilePane === "console"
-                ? "bg-charcoal text-lime shadow-sm"
-                : "text-charcoal hover:bg-white/60"
-            }`}
-          >
-            <Cpu className="w-4 h-4 shrink-0" />
-            <span>Agen 3D &amp; Log</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Balanced Dual-Pane Shell: 35% Dark Left / 65% Warm Cream Right on Desktop */}
-      <div className="max-w-[1600px] mx-auto lg:grid lg:grid-cols-[minmax(340px,35%)_1fr] min-h-[calc(100vh-4rem)]">
-        {/* LEFT PANE: Deep Charcoal (#1A1A1A) */}
-        <aside
-          className={`${
-            mobilePane === "console" ? "flex" : "hidden lg:flex"
-          } flex-col gap-4 bg-charcoal-deep border-r border-white/10 p-4 sm:p-5 lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] lg:overflow-y-auto min-w-0`}
-        >
-          <AgentCoreWrapper
-            state={coreState}
-            activeGateLabel={activeGateLabel}
-          />
-
-          <LiveAgentConsole
-            threadId={batch.thread_id}
-            batchId={batch.id}
-            initialStatus={batch.status}
-            onStatusChange={setCoreState}
-            compact
-          />
-        </aside>
-
-        {/* RIGHT PANE: Warm Cream (#F7F5EE) */}
         <main
-          className={`${
-            mobilePane === "financial" ? "block" : "hidden lg:block"
-          } bg-cream p-4 sm:p-6 lg:p-7 space-y-6 min-w-0`}
+          id="main-content"
+          className="mx-auto max-w-5xl space-y-10 px-4 py-8 sm:px-6 sm:py-10"
         >
-          {/* 4 Crisp KPI Summary Cards */}
           <section
-            aria-label="Ringkasan KPI Batch"
-            className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4"
+            aria-label="Ringkasan hasil pengecekan"
+            className="grid items-center gap-8 border-b border-border-soft pb-8 lg:grid-cols-12"
           >
-            <div className="rounded-3xl bg-white border border-border-soft p-4 sm:p-5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Total Orders
-              </div>
-              <div className="mt-1.5 font-mono text-2xl font-extrabold tabular-nums text-ink">
-                {effectiveSummary.total_orders}
-              </div>
-              <div className="mt-1 text-[11px] text-muted uppercase font-mono">
-                {batch.marketplace}
-              </div>
-            </div>
-
-            <div className="rounded-3xl bg-white border border-border-soft p-4 sm:p-5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Gross Revenue
-              </div>
-              <div className="mt-1.5 font-mono text-lg sm:text-xl font-extrabold tabular-nums text-ink break-words">
-                {formatRupiah(effectiveSummary.gross_revenue_idr)}
-              </div>
-              <div className="mt-1 text-[11px] text-muted">
-                Omzet bruto batch ini
-              </div>
-            </div>
-
-            <div className="rounded-3xl bg-charcoal text-white border border-charcoal p-4 sm:p-5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Detected Leakage
-              </div>
-              <div className="mt-1.5 font-mono text-lg sm:text-xl font-extrabold tabular-nums text-lime break-words">
-                {formatRupiah(effectiveSummary.total_leakage_idr)}
-              </div>
-              <div className="mt-1 text-[11px] text-zinc-300">
-                Potensi klaim Rp0 diff
-              </div>
-            </div>
-
-            <div className="rounded-3xl bg-white border border-border-soft p-4 sm:p-5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Eroded SKUs
-              </div>
-              <div className="mt-1.5 font-mono text-2xl font-extrabold tabular-nums text-rose-700">
-                {effectiveSummary.eroded_sku_count}
-              </div>
-              <div className="mt-1 text-[11px] text-muted">
-                Target margin {formatBpsPercent(storeContext.target_margin_bps)}
-              </div>
-            </div>
-          </section>
-
-          {/* Three-Zone PMK 37/2025 Tax Threshold Radar */}
-          <section className="bg-white rounded-3xl p-5 sm:p-6 border border-border-soft space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-base sm:text-lg font-bold text-ink">
-                  Tax Threshold Radar (PMK 37/2025)
-                </h2>
-                <p className="text-xs text-muted">
-                  Akumulasi omzet YTD terhadap batas bebas PPh 22 Rp500.000.000
-                  (tarif 0,5% / 50 bps atas kelebihannya).
+            <div className="space-y-6 lg:col-span-8">
+              <div className="space-y-2">
+                <p className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-charcoal uppercase">
+                  <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Potensi dana yang bisa diklaim kembali
                 </p>
-              </div>
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${taxBadge.className}`}
-              >
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                {taxBadge.text}
-              </span>
-            </div>
-
-            <div className="space-y-2 pt-1">
-              <div className="relative h-5 w-full rounded-full overflow-hidden flex border border-border-soft">
-                <div
-                  className="h-full bg-emerald-200/85"
-                  style={{ width: "66%" }}
-                  title="Aman (< Rp400.000.000)"
-                />
-                <div
-                  className="h-full bg-amber-200/90 border-l border-white"
-                  style={{ width: "17%" }}
-                  title="Waspada (Rp400.000.000 – Rp500.000.000)"
-                />
-                <div
-                  className="h-full bg-rose-200/90 border-l border-white"
-                  style={{ width: "17%" }}
-                  title="Melebihi (> Rp500.000.000)"
-                />
-                <div
-                  className="absolute top-0 bottom-0 w-1.5 bg-charcoal shadow rounded-full"
-                  style={{ left: `calc(${markerLeftPct}% - 3px)` }}
-                  aria-label={`Posisi YTD ${formatRupiah(effectiveSummary.ytd_total_revenue_idr)}`}
-                />
-              </div>
-
-              <div className="flex justify-between text-[11px] font-mono tabular-nums text-muted">
-                <span>Rp0</span>
-                <span className="hidden sm:inline">Rp400 Jt (Waspada)</span>
-                <span className="font-bold text-ink">Rp500 Jt (PMK 37)</span>
-                <span>Rp600 Jt</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-              <div className="rounded-2xl bg-cream/70 border border-border-soft p-3">
-                <div className="text-[11px] text-muted">YTD Sebelumnya</div>
-                <div className="font-mono text-xs sm:text-sm font-semibold tabular-nums text-ink mt-0.5">
-                  {formatRupiah(effectiveSummary.ytd_prior_revenue_idr)}
-                </div>
-              </div>
-              <div className="rounded-2xl bg-cream/70 border border-border-soft p-3">
-                <div className="text-[11px] text-muted">Omzet Batch</div>
-                <div className="font-mono text-xs sm:text-sm font-semibold tabular-nums text-ink mt-0.5">
-                  {formatRupiah(effectiveSummary.gross_revenue_idr)}
-                </div>
-              </div>
-              <div className="rounded-2xl bg-cream/70 border border-border-soft p-3">
-                <div className="text-[11px] text-muted">Total YTD (%)</div>
-                <div className="font-mono text-xs sm:text-sm font-bold tabular-nums text-ink mt-0.5">
-                  {formatRupiah(effectiveSummary.ytd_total_revenue_idr)}
-                  <span className="block text-[10px] font-normal text-muted">
-                    {formatBpsPercent(thresholdBps)} dari batas
+                <div className="flex flex-wrap items-baseline gap-3">
+                  <h1 className="font-mono text-4xl font-extrabold tracking-tight text-ink tabular-nums sm:text-5xl">
+                    {formatRupiah(effectiveSummary.total_leakage_idr)}
+                  </h1>
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-charcoal">
+                    Terverifikasi · Selisih Rp0
                   </span>
                 </div>
               </div>
-              <div className="rounded-2xl bg-cream/70 border border-border-soft p-3">
-                <div className="text-[11px] text-muted">Est. PPh 22</div>
-                <div className="font-mono text-xs sm:text-sm font-bold tabular-nums text-ink mt-0.5">
-                  {formatRupiah(effectiveSummary.estimated_pph22_idr)}
+
+              <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+                <div>
+                  <p className="text-xs text-muted">Total penjualan</p>
+                  <p className="mt-0.5 font-mono text-base font-bold text-ink tabular-nums sm:text-lg">
+                    {formatRupiah(effectiveSummary.gross_revenue_idr)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted">Jumlah pesanan</p>
+                  <p className="mt-0.5 font-mono text-base font-bold text-ink tabular-nums sm:text-lg">
+                    {effectiveSummary.total_orders} pesanan
+                  </p>
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <p className="text-xs text-muted">Produk untung tipis</p>
+                  <p className="mt-0.5 font-mono text-base font-bold text-ink tabular-nums sm:text-lg">
+                    {effectiveSummary.eroded_sku_count} produk
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+                  <span className="font-semibold text-charcoal">
+                    Pantauan batas bebas pajak Rp500 juta
+                  </span>
+                  <span
+                    className={`font-mono font-bold tabular-nums ${
+                      effectiveSummary.tax_status === "EXCEEDED_THRESHOLD"
+                        ? "text-danger"
+                        : "text-ink"
+                    }`}
+                  >
+                    {formatRupiah(effectiveSummary.ytd_total_revenue_idr)} (
+                    {formatBpsPercent(thresholdBps)})
+                  </span>
+                </div>
+                <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-cream-soft">
+                  <m.div
+                    initial={{ scaleX: 0 }}
+                    animate={{ scaleX: markerLeftPct / 100 }}
+                    transition={{ duration: 0.65, ease: EASE_OUT_EXPO }}
+                    style={{ originX: 0 }}
+                    className={`h-full w-full rounded-full ${
+                      effectiveSummary.tax_status === "EXCEEDED_THRESHOLD"
+                        ? "bg-danger"
+                        : "bg-charcoal"
+                    }`}
+                  />
                 </div>
               </div>
             </div>
+
+            <div className="lg:col-span-4">
+              <AgentCoreWrapper
+                state={coreState}
+                activeGateLabel={activeGateLabel}
+              />
+            </div>
           </section>
 
-          {/* 3-Step HITL Action Strip & Slide-Over Drawer */}
+          <section
+            aria-label="Progres penyelesaian Anda"
+            className="flex flex-col justify-between gap-5 rounded-3xl bg-charcoal p-6 text-white sm:flex-row sm:items-center sm:p-7"
+          >
+            <div className="flex-1 space-y-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-mono text-xs font-bold text-lime uppercase">
+                  {orderedApprovals.length === 0
+                    ? "Sedang menyiapkan langkah"
+                    : completedStepCount === orderedApprovals.length
+                      ? "Semua 3 langkah selesai"
+                      : `Baru ${completedStepCount} dari ${orderedApprovals.length} langkah selesai`}
+                </span>
+              </div>
+              <p className="text-sm text-zinc-300">
+                {orderedApprovals.length === 0
+                  ? "Laporan sedang dihitung. Tiga langkah persetujuan Anda akan siap dalam beberapa detik."
+                  : activeApproval
+                    ? `Langkah berikutnya: ${GATE_SHORT_NAMES[activeApproval.gate_type]}. Tinjau angkanya lalu unduh dokumen siap pakai.`
+                    : "Semua dokumen yang disetujui siap diunduh kapan saja dari daftar di bawah."}
+              </p>
+
+              <div className="h-2 w-full max-w-md overflow-hidden rounded-full bg-white/15">
+                <m.div
+                  animate={{ scaleX: progressPct / 100 }}
+                  transition={{ duration: 0.3, ease: EASE_OUT_EXPO }}
+                  style={{ originX: 0 }}
+                  className="h-full w-full rounded-full bg-lime"
+                />
+              </div>
+
+              {orderedApprovals.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {orderedApprovals.map((a) => {
+                    const done =
+                      a.decision === "APPROVED" ||
+                      a.decision === "EDITED" ||
+                      a.decision === "REJECTED";
+                    const active = a.decision === "ACTIVE_PENDING";
+                    return (
+                      <button
+                        key={a.id}
+                        type="button"
+                        onClick={() => setSelectedGate(a.gate_type)}
+                        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime ${
+                          active
+                            ? "border-lime bg-lime text-ink"
+                            : done
+                              ? "border-white/25 bg-white/10 text-white"
+                              : "border-white/15 text-zinc-400"
+                        }`}
+                      >
+                        {done && (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-lime" aria-hidden="true" />
+                        )}
+                        {GATE_SHORT_NAMES[a.gate_type]}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {activeApproval && (
+              <button
+                type="button"
+                onClick={() => setSelectedGate(activeApproval.gate_type)}
+                className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-full bg-lime px-6 text-sm font-bold text-ink transition-all hover:bg-lime-hover active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime"
+              >
+                <span>Tinjau Langkah Berikutnya</span>
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </button>
+            )}
+          </section>
+
           <HitlReviewDrawer
-            approvals={hitlApprovals}
+            approvals={optimisticApprovals}
             storeContext={storeContext}
-            batchStatus={batch.status}
+            batchStatus={effectiveBatchStatus}
             findings={findings}
             skuPriceUpdates={skuPriceUpdates}
+            selectedGate={selectedGate}
+            onSelectedGateChange={setSelectedGate}
+            onOptimisticApprovalsChange={setOptimisticApprovals}
           />
 
-          {/* 3 Clean Workspace Tabs */}
-          <section className="space-y-4">
+          <section className="space-y-6 border-t border-border-soft pt-8">
             <div
               role="tablist"
-              aria-label="Tab Analisis Workspace"
-              className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1"
+              aria-label="Rincian hasil pengecekan"
+              className="flex flex-wrap gap-2"
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "findings"}
-                onClick={() => setActiveTab("findings")}
-                className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full px-4 py-2.5 text-xs sm:text-sm font-bold transition min-h-[44px] cursor-pointer shrink-0 ${
-                  activeTab === "findings"
-                    ? "bg-charcoal text-lime shadow-sm"
-                    : "bg-white border border-border-soft text-charcoal hover:bg-cream-soft"
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>Temuan Audit &amp; Bukti Foto</span>
-                <span className="font-mono text-[11px] opacity-80">
-                  {findings.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "margin"}
-                onClick={() => setActiveTab("margin")}
-                className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full px-4 py-2.5 text-xs sm:text-sm font-bold transition min-h-[44px] cursor-pointer shrink-0 ${
-                  activeTab === "margin"
-                    ? "bg-charcoal text-lime shadow-sm"
-                    : "bg-white border border-border-soft text-charcoal hover:bg-cream-soft"
-                }`}
-              >
-                <TrendingUp className="w-4 h-4 shrink-0" />
-                <span>Simulasi Margin SKU</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "audit"}
-                onClick={() => setActiveTab("audit")}
-                className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full px-4 py-2.5 text-xs sm:text-sm font-bold transition min-h-[44px] cursor-pointer shrink-0 ${
-                  activeTab === "audit"
-                    ? "bg-charcoal text-lime shadow-sm"
-                    : "bg-white border border-border-soft text-charcoal hover:bg-cream-soft"
-                }`}
-              >
-                <Lock className="w-4 h-4 shrink-0" />
-                <span>Audit Trail (SHA-256)</span>
-              </button>
+              {tabs.map((tab) => {
+                const Icon = tab.Icon;
+                const active = activeTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    ref={(el) => {
+                      tabRefs.current[tab.key] = el;
+                    }}
+                    id={`tab-${tab.key}`}
+                    role="tab"
+                    type="button"
+                    aria-selected={active}
+                    aria-controls={`panel-${tab.key}`}
+                    tabIndex={active ? 0 : -1}
+                    onKeyDown={handleTabKeyDown}
+                    onClick={() => setActiveTab(tab.key)}
+                    className={`relative inline-flex min-h-[44px] items-center gap-2 rounded-full px-4 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal sm:text-sm ${
+                      active
+                        ? "text-lime"
+                        : "bg-cream-soft text-charcoal hover:bg-border-soft"
+                    }`}
+                  >
+                    {active && (
+                      <m.span
+                        layoutId="workspace-tab-pill"
+                        transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-full bg-charcoal"
+                      />
+                    )}
+                    <Icon
+                      className="relative z-10 h-4 w-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="relative z-10">{tab.label}</span>
+                    {tab.count !== undefined && (
+                      <span className="relative z-10 font-mono text-xs opacity-85">
+                        {tab.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
-            {activeTab === "findings" && (
-              <div className="space-y-5">
-                {/* Quick Shipping Evidence Chips */}
-                {shippingFindings.length > 0 && (
-                  <div className="bg-white rounded-3xl p-4 sm:p-5 border border-border-soft space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-sm font-bold text-ink">
-                        <Camera className="w-4 h-4 text-charcoal" />
-                        <span>Bukti Foto Timbang &amp; Resi</span>
-                      </div>
-                      <span className="text-[11px] text-muted">
-                        Klik untuk membuka inspeksi detail
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {shippingFindings.map((sf) => {
-                        const orderId = String(sf.details?.order_id ?? "Order");
-                        const resi = String(sf.details?.tracking_number ?? "-");
-                        const isLive = sf.details?.source === "biteship_live";
-                        return (
-                          <button
-                            key={sf.id}
-                            type="button"
-                            onClick={() => setInspectedFinding(sf)}
-                            className="inline-flex items-center gap-2 rounded-2xl border border-border-soft bg-cream/70 hover:bg-lime/40 hover:border-lime-hover px-3.5 py-2 text-left transition min-h-[44px] cursor-pointer"
-                          >
-                            <Camera className="w-4 h-4 text-charcoal shrink-0" />
-                            <div className="min-w-0">
-                              <div className="font-mono text-xs font-bold text-ink">
-                                {orderId} · {formatRupiah(sf.discrepancy_idr)}
-                              </div>
-                              <div className="font-mono text-[10px] text-muted">
-                                {resi} ·{" "}
-                                {isLive ? "Biteship Live" : "Local Fallback"}
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <FindingsAndRadarView
-                  summary={effectiveSummary}
-                  findings={findings}
-                  onInspectEvidence={setInspectedFinding}
-                  hideSummaryAndRadar
-                />
-
-                {/* Store Context & Persistence Metadata */}
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                  <div className="bg-white rounded-3xl p-5 border border-border-soft space-y-3">
-                    <div className="flex items-center gap-2 text-sm font-bold text-charcoal">
-                      <Store className="w-4 h-4" />
-                      Store Context (Tersimpan di Neon)
-                    </div>
-                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                      <div>
-                        <dt className="text-muted">Pemilik (Sintetis)</dt>
-                        <dd className="font-medium text-ink">
-                          {storeContext.owner_name}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted">NPWP Fiktif</dt>
-                        <dd className="font-mono text-ink">
-                          {storeContext.fictional_npwp}
-                        </dd>
-                      </div>
-                      <div className="sm:col-span-2">
-                        <dt className="text-muted">Alamat</dt>
-                        <dd className="text-ink">{storeContext.address}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted">Target Margin / Default HPP</dt>
-                        <dd className="font-mono tabular-nums text-ink">
-                          {formatBpsPercent(storeContext.target_margin_bps)} /{" "}
-                          {formatBpsPercent(storeContext.default_cogs_bps)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-muted">Batch ID</dt>
-                        <dd className="font-mono text-[11px] text-muted break-all">
-                          {batch.id}
-                        </dd>
-                      </div>
-                    </dl>
-                  </div>
-
-                  <div className="bg-white rounded-3xl p-5 border border-border-soft space-y-3">
-                    <div className="flex items-center gap-2 text-sm font-bold text-charcoal">
-                      <Database className="w-4 h-4" />
-                      Status Persistensi Reload-Safe
-                    </div>
-                    <ul className="space-y-1.5 text-xs text-ink">
-                      <li className="flex items-center gap-2">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>
-                          Transaksi ternormalisasi:{" "}
-                          <strong className="font-mono">
-                            {transactions.length}
-                          </strong>
-                        </span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>
-                          Baris mentah menunggu normalisasi:{" "}
-                          <strong className="font-mono">
-                            {rawIngest && !rawIngest.canonical_ready
-                              ? rawIngest.raw_rows_count
-                              : 0}
-                          </strong>
-                        </span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>
-                          Lampiran Shipping Evidence:{" "}
-                          <strong className="font-mono">
-                            {rawIngest?.evidence_images_count ?? 0}
-                          </strong>
-                        </span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>
-                          SKU Price Updates tersimpan:{" "}
-                          <strong className="font-mono">
-                            {skuPriceUpdates.length}
-                          </strong>
-                        </span>
-                      </li>
-                    </ul>
-                    {rawIngest &&
-                      !rawIngest.canonical_ready &&
-                      rawIngest.headers &&
-                      rawIngest.headers.length > 0 && (
-                        <div className="pt-1 flex flex-wrap gap-1.5">
-                          {rawIngest.headers.map((h) => (
-                            <span
-                              key={h}
-                              className="rounded-full bg-cream-soft border border-border-soft px-2 py-0.5 font-mono text-[10px] text-charcoal"
-                            >
-                              {h}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                  </div>
-                </div>
-
-                {/* Normalized Transactions Preview */}
-                <div className="bg-white rounded-3xl p-5 border border-border-soft overflow-hidden">
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <h3 className="text-sm sm:text-base font-bold text-ink">
-                      Pratinjau Settlement Transactions
-                    </h3>
-                    <span className="text-xs font-mono text-muted">
-                      {Math.min(transactions.length, 25)} dari{" "}
-                      {transactions.length} baris
-                    </span>
-                  </div>
-
-                  {transactions.length === 0 ? (
-                    <div className="rounded-2xl bg-cream/70 border border-border-soft p-4 text-xs sm:text-sm text-muted">
-                      Batch ini menggunakan skema non-kanonik (
-                      <strong className="text-ink">Schema Drift</strong>). Baris
-                      mentah telah tersimpan aman di Neon dan akan dinormalisasi
-                      saat alur agen dijalankan.
-                    </div>
-                  ) : (
-                    <div className="overflow-x-auto -mx-2 px-2">
-                      <table className="w-full min-w-[640px] text-left text-xs border-collapse">
-                        <thead>
-                          <tr className="border-b border-border-soft text-muted">
-                            <th className="py-2 pr-4 font-semibold">Order ID</th>
-                            <th className="py-2 pr-4 font-semibold">Platform</th>
-                            <th className="py-2 pr-4 font-semibold">SKU</th>
-                            <th className="py-2 pr-4 font-semibold text-right">
-                              Gross
-                            </th>
-                            <th className="py-2 pr-4 font-semibold text-right">
-                              Admin
-                            </th>
-                            <th className="py-2 pr-4 font-semibold text-right">
-                              Ongkir
-                            </th>
-                            <th className="py-2 pr-4 font-semibold text-right">
-                              Net Payout
-                            </th>
-                            <th className="py-2 font-semibold">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border-soft/70 font-mono tabular-nums">
-                          {transactions.slice(0, 25).map((tx) => (
-                            <tr key={tx.id}>
-                              <td className="py-2.5 pr-4 whitespace-nowrap text-ink font-medium">
-                                {tx.order_id}
-                              </td>
-                              <td className="py-2.5 pr-4 whitespace-nowrap text-charcoal">
-                                {tx.marketplace}
-                              </td>
-                              <td className="py-2.5 pr-4 whitespace-nowrap text-charcoal">
-                                {tx.sku_code}
-                              </td>
-                              <td className="py-2.5 pr-4 text-right whitespace-nowrap">
-                                {formatRupiah(tx.gross_amount_idr)}
-                              </td>
-                              <td className="py-2.5 pr-4 text-right whitespace-nowrap">
-                                {formatRupiah(tx.admin_fee_idr)}
-                              </td>
-                              <td className="py-2.5 pr-4 text-right whitespace-nowrap">
-                                {formatRupiah(tx.shipping_charged_idr)}
-                              </td>
-                              <td className="py-2.5 pr-4 text-right whitespace-nowrap text-ink font-semibold">
-                                {formatRupiah(tx.net_payout_idr)}
-                              </td>
-                              <td className="py-2.5 whitespace-nowrap">
-                                {tx.is_cod_return ? (
-                                  <span className="inline-flex rounded-full bg-amber-100 text-amber-900 px-2 py-0.5 text-[10px] font-sans font-semibold">
-                                    COD Retur
-                                  </span>
-                                ) : tx.evidence_image_url ? (
-                                  <span className="inline-flex rounded-full bg-lime text-ink px-2 py-0.5 text-[10px] font-sans font-semibold">
-                                    Bukti Resi
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex rounded-full bg-cream-soft text-muted px-2 py-0.5 text-[10px] font-sans font-semibold">
-                                    Normal
-                                  </span>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+            {activeTab !== "process" && (
+              <AnimatePresence mode="wait" initial={false}>
+                <m.div
+                  key={activeTab}
+                  id={`panel-${activeTab}`}
+                  role="tabpanel"
+                  aria-labelledby={`tab-${activeTab}`}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+                >
+                  {activeTab === "findings" && (
+                    <FindingsAndRadarView
+                      summary={effectiveSummary}
+                      findings={findings}
+                      onInspectEvidence={setInspectedFinding}
+                      hideSummaryAndRadar
+                    />
                   )}
-                </div>
-              </div>
+                  {activeTab === "margin" && (
+                    <SkuMarginTab
+                      transactions={transactions}
+                      findings={findings}
+                      skuPriceUpdates={skuPriceUpdates}
+                      storeContext={storeContext}
+                      onJumpToSteps={() => setActiveTab("process")}
+                    />
+                  )}
+                  {activeTab === "audit" && <AuditTrailTab batchId={batch.id} />}
+                </m.div>
+              </AnimatePresence>
             )}
 
-            {activeTab === "margin" && (
-              <SkuMarginTab
-                transactions={transactions}
-                findings={findings}
-                skuPriceUpdates={skuPriceUpdates}
-                storeContext={storeContext}
+            <div
+              id="panel-process"
+              role="tabpanel"
+              aria-labelledby="tab-process"
+              className={activeTab === "process" ? "block" : "hidden"}
+            >
+              <LiveAgentConsole
+                threadId={batch.thread_id}
+                batchId={batch.id}
+                initialStatus={batch.status}
+                onStatusChange={setCoreState}
               />
-            )}
-
-            {activeTab === "audit" && <AuditTrailTab batchId={batch.id} />}
+            </div>
           </section>
         </main>
-      </div>
 
-      {/* Shipping Evidence Inspection Modal */}
-      <ShippingEvidenceModal
-        finding={inspectedFinding}
-        transaction={inspectedTx}
-        onClose={() => setInspectedFinding(null)}
-      />
-    </div>
+        <ShippingEvidenceModal
+          finding={inspectedFinding}
+          transaction={inspectedTx}
+          onClose={() => setInspectedFinding(null)}
+        />
+      </div>
+    </MotionProvider>
   );
 }

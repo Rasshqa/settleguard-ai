@@ -120,9 +120,6 @@ function toBatchDraftMeta(batch: LoadedBatchRecord): BatchDraftMeta {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Node 1: ingest_and_normalize_node
-// ---------------------------------------------------------------------------
 async function ingestAndNormalizeNode(
   state: SettleGuardStateType
 ): Promise<Partial<SettleGuardStateType>> {
@@ -235,9 +232,6 @@ async function ingestAndNormalizeNode(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Node 2: deterministic_audit_node
-// ---------------------------------------------------------------------------
 async function deterministicAuditNode(
   state: SettleGuardStateType
 ): Promise<Partial<SettleGuardStateType>> {
@@ -454,9 +448,6 @@ async function deterministicAuditNode(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Node 3: draft_action_plans_node
-// ---------------------------------------------------------------------------
 async function draftActionPlansNode(
   state: SettleGuardStateType
 ): Promise<Partial<SettleGuardStateType>> {
@@ -488,9 +479,6 @@ async function draftActionPlansNode(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Node 4: neuro_symbolic_verifier_node
-// ---------------------------------------------------------------------------
 async function upsertHitlApprovals(
   batch: LoadedBatchRecord,
   drafts: ActionPlanDrafts,
@@ -721,9 +709,7 @@ function routeAfterVerifier(
   return "hitl_gate_1_dispute";
 }
 
-// ---------------------------------------------------------------------------
-// Nodes 5-7: Sequential HITL Gates (paused cleanly via interrupt())
-// ---------------------------------------------------------------------------
+// Sequential HITL gates pause cleanly via interrupt() for cross-request resume.
 async function hitlGate1DisputeNode(
   state: SettleGuardStateType
 ): Promise<Partial<SettleGuardStateType>> {
@@ -875,9 +861,9 @@ async function emitRestoredBatchState(
     makeEvent({
       type: "node_complete",
       node: "state_restored",
-      title: "State Batch Dipulihkan",
-      message: `Settlement Batch berstatus ${status}. Seluruh hasil audit dan checkpointer tersimpan aman di Neon PostgreSQL.`,
-      badges: [{ label: status, tone: status === "COMPLETED" ? "emerald" : "lime" }],
+      title: "Data pengecekan dimuat",
+      message: `Status sesi: ${status === "COMPLETED" ? "Selesai" : status === "WAITING_HITL" ? "Menunggu persetujuan Anda" : status}. Seluruh hasil pengecekan sudah tersimpan.`,
+      badges: [{ label: status === "COMPLETED" ? "Selesai" : "Tersimpan", tone: status === "COMPLETED" ? "lime" : "neutral" }],
       payload: {
         batch_id: batchId,
         status,
@@ -898,9 +884,9 @@ async function emitRestoredBatchState(
       makeEvent({
         type: "hitl_interrupt",
         node: "hitl_gate_1_dispute",
-        title: `Menunggu Review: ${String(activeApproval.gate_type)}`,
-        message: "Alur dijeda rapi pada HITL Gate untuk keputusan manusia.",
-        badges: [{ label: "ACTIVE_PENDING", tone: "lime" }],
+        title: `Menunggu persetujuan Anda`,
+        message: "Pengecekan dijeda sampai Anda meninjau dan menyetujui langkah yang sedang aktif.",
+        badges: [{ label: "Menunggu Anda", tone: "lime" }],
         payload: {
           gate: String(activeApproval.gate_type),
           approval_id: String(activeApproval.id),
@@ -916,7 +902,7 @@ async function emitRestoredBatchState(
       message:
         status === "COMPLETED"
           ? "Seluruh alur audit dan HITL Gate telah selesai."
-          : "Stream ditutup rapi — siap untuk keputusan HITL Gate.",
+          : "Stream ditutup rapi, siap untuk keputusan HITL Gate.",
       payload: { status, batch_id: batchId },
     })
   );
@@ -955,7 +941,7 @@ export async function runAuditPipelineWithEvents(
   const status = String(batchRow.status);
   const marketplace = String(batchRow.marketplace);
 
-  // Already paused at HITL or completed — do NOT re-execute LangGraph
+  // Already paused at HITL or completed: do not re-execute LangGraph.
   if (status === "WAITING_HITL" || status === "COMPLETED") {
     await emitRestoredBatchState(pool, batchRow, emit);
     return {};
@@ -977,10 +963,10 @@ export async function runAuditPipelineWithEvents(
         makeEvent({
           type: "node_start",
           node: "concurrent_lock_wait",
-          title: "Alur Audit Sedang Berjalan",
+          title: "Pengecekan sedang berjalan",
           message:
-            "Koneksi SSE lain sedang mengeksekusi Settlement Batch ini. Menghindari eksekusi ganda.",
-          badges: [{ label: "In Progress", tone: "amber" }],
+            "Sesi pengecekan ini sedang diproses di jendela lain.",
+          badges: [{ label: "Berjalan", tone: "neutral" }],
           payload: { batch_id: batchId, status },
         })
       );
@@ -1029,13 +1015,13 @@ export async function runAuditPipelineWithEvents(
       return {};
     }
 
-    // Fresh PROCESSING batch — run LangGraph.js through Gate 1 interrupt
+    // Run fresh PROCESSING batch through the Gate 1 interrupt.
     emit(
       makeEvent({
         type: "node_start",
         node: "ingest_and_normalize_node",
-        title: "1. Ingest & Schema-Drift Normalizer",
-        message: "Memeriksa sidik jari SHA-256 header dan normalisasi transaksi di Neon…",
+        title: "1. Membaca laporan penjualan",
+        message: "Memeriksa susunan kolom laporan dan menyiapkan data pesanan…",
       })
     );
 
@@ -1066,15 +1052,15 @@ export async function runAuditPipelineWithEvents(
             type: "tool_call",
             node: "ingest_and_normalize_node",
             title: isHit
-              ? "lookupOrInferSchema (Cache Hit)"
-              : "lookupOrInferSchema (Schema Drift)",
+              ? "Format kolom dikenali otomatis"
+              : "Format kolom baru berhasil dibaca",
             message: isHit
-              ? `Schema Mapping ditemukan di cache Neon (0 token LLM, sumber: ${data.schema_source}).`
-              : `Header baru terdeteksi (Schema Drift) — dipetakan via ${data.schema_source} & disimpan ke Neon.`,
+              ? "Susunan kolom sudah pernah dikenali, jadi data langsung dibaca tanpa menunggu lama."
+              : "Susunan kolom berbeda dari format standar, tetapi berhasil dipetakan dan disimpan otomatis.",
             badges: [
               isHit
-                ? { label: "Cache Hit", tone: "emerald" }
-                : { label: "Schema Drift", tone: "amber" },
+                ? { label: "Format Dikenali", tone: "lime" }
+                : { label: "Format Baru", tone: "neutral" },
             ],
             payload: {
               header_hash: data.header_hash,
@@ -1088,8 +1074,8 @@ export async function runAuditPipelineWithEvents(
           makeEvent({
             type: "node_start",
             node: "deterministic_audit_node",
-            title: "2. Deterministic Audit Engine",
-            message: "Menjalankan 5 aturan regulasi integer Rupiah, Vision, & Biteship…",
+            title: "2. Menghitung potongan dan selisih",
+            message: "Memeriksa potongan admin, ongkir retur COD, berat paket, dan batas pajak Rp500 juta…",
           })
         );
       }
@@ -1102,15 +1088,15 @@ export async function runAuditPipelineWithEvents(
         const hasFallback = sourceValues.includes("local_fallback");
 
         const badges: AgentSseEvent["badges"] = [];
-        if (hasLive) badges.push({ label: "Biteship Live", tone: "sky" });
-        if (hasFallback) badges.push({ label: "Local Fallback", tone: "amber" });
+        if (hasLive) badges.push({ label: "Tarif Kurir Aktif", tone: "lime" });
+        if (hasFallback) badges.push({ label: "Tarif Acuan Lokal", tone: "neutral" });
 
         emit(
           makeEvent({
             type: "tool_call",
             node: "deterministic_audit_node",
-            title: "Deterministic Audit & Shipping Forensics",
-            message: `Audit selesai: ${data.deterministic_summary?.total_orders ?? 0} pesanan, ${data.findings?.length ?? 0} Audit Finding, status pajak ${data.deterministic_summary?.tax_status ?? "SAFE"}.`,
+            title: "Perhitungan selisih selesai",
+            message: `Ditemukan ${data.findings?.length ?? 0} temuan dari ${data.deterministic_summary?.total_orders ?? 0} pesanan.`,
             badges,
             payload: {
               deterministic_summary: data.deterministic_summary,
@@ -1125,8 +1111,8 @@ export async function runAuditPipelineWithEvents(
           makeEvent({
             type: "node_start",
             node: "draft_action_plans_node",
-            title: "3. Action Plan Drafting (3 HITL Gates)",
-            message: "Menyusun draf Dispute Pack, Tax Declaration, & SKU Price Update…",
+            title: "3. Menyiapkan draf dokumen",
+            message: "Menyusun Surat Klaim, Surat Pernyataan Pajak, dan rekomendasi harga baru…",
           })
         );
       }
@@ -1138,15 +1124,15 @@ export async function runAuditPipelineWithEvents(
             type: "node_complete",
             node: "draft_action_plans_node",
             title: data.draft_failed
-              ? "Drafting LLM Tidak Tersedia — Siap Fallback"
-              : "Draf Terstruktur LLM Dihasilkan",
+              ? "Draf otomatis disiapkan dari angka asli"
+              : "Draf dokumen selesai disusun",
             message: data.draft_failed
-              ? "Gemini API tidak tersedia atau terkena rate-limit; diteruskan ke Verifier untuk template deterministik."
-              : "Draf terstruktur (structured_numbers + narrative_text) siap diaudit oleh Neuro-Symbolic Verifier.",
+              ? "Menyiapkan format surat standar yang seluruh angkanya diambil langsung dari hasil perhitungan."
+              : "Draf siap dicocokkan ulang dengan angka asli agar tidak ada salah tulis.",
             badges: [
               data.draft_failed
-                ? { label: "Gemini Unavailable", tone: "amber" }
-                : { label: "Gemini 2.5 Flash", tone: "sky" },
+                ? { label: "Format Standar", tone: "neutral" }
+                : { label: "Draf Siap", tone: "lime" },
             ],
             payload: {
               draft_source: data.draft_source,
@@ -1164,15 +1150,15 @@ export async function runAuditPipelineWithEvents(
             makeEvent({
               type: "verifier_check",
               node: "neuro_symbolic_verifier_node",
-              title: "Neuro-Symbolic Verifier: Lolos (Rp0 Diff)",
+              title: "Angka terverifikasi (Selisih Rp0)",
               message: fallbackUsed
-                ? "Menggunakan template deterministik terverifikasi (Rp0 selisih) & menyimpan 3 HITL Gate ke Neon."
-                : "Kedua lapis verifikasi (structured_numbers + literal Rp prosa) lolos dengan selisih Rp0.",
+                ? "Seluruh angka diambil langsung dari hasil perhitungan asli dengan selisih Rp0."
+                : "Setiap angka pada draf sudah dicocokkan ulang dengan hasil perhitungan asli (selisih Rp0).",
               badges: [
-                { label: "Rp0 Diff", tone: "emerald" },
+                { label: "Selisih Rp0", tone: "lime" },
                 ...(fallbackUsed
-                  ? [{ label: "Deterministic Fallback", tone: "amber" as const }]
-                  : [{ label: "LLM Verified", tone: "lime" as const }]),
+                  ? [{ label: "Format Terverifikasi", tone: "neutral" as const }]
+                  : [{ label: "Cocok 100%", tone: "neutral" as const }]),
               ],
               payload: {
                 passed: true,
@@ -1189,9 +1175,9 @@ export async function runAuditPipelineWithEvents(
             makeEvent({
               type: "verifier_check",
               node: "neuro_symbolic_verifier_node",
-              title: `Verifier Retry #${data.retry_count ?? 1}`,
-              message: "Terdeteksi ketidaksesuaian angka pada draf LLM — mengulang drafting dengan feedback spesifik.",
-              badges: [{ label: "Retry", tone: "amber" }],
+              title: `Pemeriksaan ulang #${data.retry_count ?? 1}`,
+              message: "Ada angka yang belum cocok pada draf. Sistem sedang memperbaiki agar selisihnya kembali Rp0.",
+              badges: [{ label: "Periksa Ulang", tone: "neutral" }],
               payload: {
                 passed: false,
                 retry_count: data.retry_count ?? 1,
@@ -1216,10 +1202,10 @@ export async function runAuditPipelineWithEvents(
           makeEvent({
             type: "hitl_interrupt",
             node: "hitl_gate_1_dispute",
-            title: "Pause: HITL Gate 1 (Dispute Pack)",
+            title: "Siap ditinjau: 3 langkah persetujuan",
             message:
-              "Seluruh 3 HITL Gate telah disimpan ke Neon (Gate 1 ACTIVE_PENDING, Gate 2 & 3 QUEUED_PENDING). Menunggu review manusia.",
-            badges: [{ label: "ACTIVE_PENDING", tone: "lime" }],
+              "Selesai dihitung. Mulai dari Langkah 1 (Surat Klaim Marketplace), lalu lanjut ke Pajak dan Harga Produk.",
+            badges: [{ label: "Siap Ditinjau", tone: "lime" }],
             payload: interruptPayload,
           })
         );
@@ -1241,10 +1227,10 @@ export async function runAuditPipelineWithEvents(
           makeEvent({
             type: "hitl_interrupt",
             node: "hitl_gate_1_dispute",
-            title: "Pause: HITL Gate 1 (Dispute Pack)",
+            title: "Siap ditinjau: 3 langkah persetujuan",
             message:
-              "Seluruh 3 HITL Gate telah disimpan ke Neon (Gate 1 ACTIVE_PENDING, Gate 2 & 3 QUEUED_PENDING). Menunggu review manusia.",
-            badges: [{ label: "ACTIVE_PENDING", tone: "lime" }],
+              "Selesai dihitung. Mulai dari Langkah 1 (Surat Klaim Marketplace), lalu lanjut ke Pajak dan Harga Produk.",
+            badges: [{ label: "Siap Ditinjau", tone: "lime" }],
             payload: {
               gate: String(row.gate_type),
               approval_id: String(row.id),
@@ -1258,7 +1244,7 @@ export async function runAuditPipelineWithEvents(
     emit(
       makeEvent({
         type: "done",
-        message: "Phase 1 SSE stream selesai dan ditutup rapi pada Gate 1 interrupt.",
+        message: "Perhitungan selesai. 3 langkah persetujuan siap ditinjau.",
         payload: { batch_id: batchId, status: "WAITING_HITL" },
       })
     );

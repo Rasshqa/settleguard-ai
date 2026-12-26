@@ -1,21 +1,24 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type DragEvent, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, m } from "framer-motion";
 import {
   AlertCircle,
+  ArrowRight,
   FileSpreadsheet,
+  GitBranch,
   ImagePlus,
   Loader2,
   Play,
   Settings2,
-  Sparkles,
   Upload,
   X,
 } from "lucide-react";
+import { EASE_OUT_EXPO } from "@/components/landing/LandingMotionProvider";
 import {
   DEFAULT_STORE_CONTEXT,
-  formatBpsPercent,
   formatRupiah,
 } from "@/lib/domain/types";
 
@@ -28,6 +31,11 @@ interface CompressedImage {
   originalBytes: number;
   compressedBytes: number;
   trackingNumber: string;
+}
+
+interface ActionableError {
+  message: string;
+  fix: string;
 }
 
 async function compressImageFile(file: File): Promise<CompressedImage> {
@@ -122,7 +130,7 @@ function formatBytes(bytes: number): string {
 export default function UploadWorkspaceForm() {
   const router = useRouter();
   const [submitting, setSubmitting] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ActionableError | null>(null);
 
   const [storeName, setStoreName] = useState(DEFAULT_STORE_CONTEXT.store_name);
   const [ownerName, setOwnerName] = useState(DEFAULT_STORE_CONTEXT.owner_name);
@@ -143,6 +151,32 @@ export default function UploadWorkspaceForm() {
   const [reportFile, setReportFile] = useState<File | null>(null);
   const [images, setImages] = useState<CompressedImage[]>([]);
   const [compressingImages, setCompressingImages] = useState(false);
+  const [draggingReport, setDraggingReport] = useState(false);
+  const [draggingImages, setDraggingImages] = useState(false);
+
+  const completedSteps = reportFile ? 2 : 0;
+
+  function handleReportDrop(e: DragEvent<HTMLLabelElement>) {
+    e.preventDefault();
+    setDraggingReport(false);
+    setError(null);
+    const file = e.dataTransfer.files?.[0] ?? null;
+    if (!file) return;
+    if (!/\.(csv|xlsx)$/i.test(file.name)) {
+      setError({
+        message: "Format file belum didukung.",
+        fix: "Simpan ulang laporan penjualan dari Shopee atau TikTok Shop dalam format .csv atau .xlsx lalu pilih kembali.",
+      });
+      return;
+    }
+    setReportFile(file);
+  }
+
+  function handleImageDrop(e: DragEvent<HTMLLabelElement>) {
+    e.preventDefault();
+    setDraggingImages(false);
+    void handleImageSelection(e.dataTransfer.files);
+  }
 
   function buildStoreContextPayload() {
     const parsedYtd = Math.max(0, Math.trunc(Number(ytdPrior) || 0));
@@ -181,13 +215,19 @@ export default function UploadWorkspaceForm() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data?.error ?? "Gagal membuat Settlement Batch demo.");
+        setError({
+          message: data?.error ?? "Data contoh gagal dibuka.",
+          fix: "Tunggu beberapa saat lalu tekan tombol data contoh sekali lagi, atau periksa koneksi internet Anda.",
+        });
         setSubmitting(null);
         return;
       }
       router.push(`/workspace/${encodeURIComponent(data.thread_id)}`);
     } catch {
-      setError("Koneksi gagal. Periksa jaringan dan coba kembali.");
+      setError({
+        message: "Koneksi internet terputus saat membuka data contoh.",
+        fix: "Pastikan perangkat terhubung ke internet lalu tekan tombol data contoh kembali.",
+      });
       setSubmitting(null);
     }
   }
@@ -197,7 +237,10 @@ export default function UploadWorkspaceForm() {
     setError(null);
     const selected = Array.from(fileList);
     if (images.length + selected.length > MAX_IMAGES) {
-      setError(`Maksimal ${MAX_IMAGES} foto Shipping Evidence.`);
+      setError({
+        message: `Maksimal ${MAX_IMAGES} foto resi atau timbangan.`,
+        fix: "Hapus salah satu foto yang sudah ada terlebih dahulu jika ingin menggantinya.",
+      });
       return;
     }
 
@@ -206,7 +249,10 @@ export default function UploadWorkspaceForm() {
       const next: CompressedImage[] = [];
       for (const f of selected) {
         if (!["image/png", "image/jpeg", "image/webp"].includes(f.type)) {
-          setError(`Format gambar tidak didukung: ${f.name}`);
+          setError({
+            message: `Format gambar "${f.name}" tidak didukung.`,
+            fix: "Gunakan foto berformat PNG, JPG/JPEG, atau WebP.",
+          });
           continue;
         }
         next.push(await compressImageFile(f));
@@ -222,20 +268,27 @@ export default function UploadWorkspaceForm() {
     setError(null);
 
     if (!reportFile) {
-      setError("Pilih file laporan .csv atau .xlsx terlebih dahulu.");
+      setError({
+        message: "File laporan belum dipilih.",
+        fix: "Klik kotak 'Pilih file laporan' di atas untuk memasukkan file .csv atau .xlsx dari toko Anda.",
+      });
       return;
     }
     if (reportFile.size > MAX_FILE_BYTES) {
-      setError("Ukuran file laporan melebihi batas maksimum 2 MB.");
+      setError({
+        message: "Ukuran file laporan terlalu besar (melebihi 2 MB).",
+        fix: "Pilih rentang tanggal laporan yang lebih pendek atau simpan hingga maksimal 200 pesanan per file.",
+      });
       return;
     }
 
     const totalBytes =
       reportFile.size + images.reduce((acc, i) => acc + i.compressedBytes, 0);
     if (totalBytes >= MAX_TOTAL_BYTES) {
-      setError(
-        `Total ukuran unggahan (${formatBytes(totalBytes)}) melebihi batas 4 MB.`
-      );
+      setError({
+        message: `Total ukuran file (${formatBytes(totalBytes)}) melebihi batas 4 MB.`,
+        fix: "Kurangi jumlah foto bukti atau gunakan file laporan dengan ukuran lebih kecil.",
+      });
       return;
     }
 
@@ -265,13 +318,19 @@ export default function UploadWorkspaceForm() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data?.error ?? "Gagal memproses unggahan laporan.");
+        setError({
+          message: data?.error ?? "Laporan belum berhasil diproses.",
+          fix: "Pastikan file memiliki kolom nomor pesanan dan nominal penjualan yang valid, lalu coba unggah kembali.",
+        });
         setSubmitting(null);
         return;
       }
       router.push(`/workspace/${encodeURIComponent(data.thread_id)}`);
     } catch {
-      setError("Koneksi gagal saat mengunggah laporan.");
+      setError({
+        message: "Koneksi gagal saat mengunggah laporan.",
+        fix: "Periksa koneksi internet Anda lalu tekan tombol Mulai Cek Laporan kembali.",
+      });
       setSubmitting(null);
     }
   }
@@ -281,263 +340,240 @@ export default function UploadWorkspaceForm() {
     images.reduce((sum, img) => sum + img.compressedBytes, 0);
 
   return (
-    <div className="space-y-8">
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-3 rounded-2xl border border-red-300 bg-red-50 px-5 py-4 text-sm text-red-900"
-        >
-          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-red-600" />
-          <span>{error}</span>
+    <div className="space-y-10">
+      <div
+        aria-label="Tahapan memulai pengecekan"
+        className="grid gap-3 border-y border-border-soft py-4 text-xs sm:grid-cols-3 sm:text-sm"
+      >
+        <div className="flex items-center gap-2.5 font-semibold text-ink">
+          <span
+            className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold ${
+              completedSteps >= 1 ? "bg-lime text-ink" : "bg-charcoal text-lime"
+            }`}
+          >
+            1
+          </span>
+          <span>Pilih data contoh atau file toko</span>
         </div>
+        <div className="flex items-center gap-2.5 font-medium text-charcoal">
+          <span
+            className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold ${
+              completedSteps >= 2
+                ? "bg-lime text-ink"
+                : "bg-cream-soft text-charcoal"
+            }`}
+          >
+            2
+          </span>
+          <span>Sesuaikan profil toko (opsional)</span>
+        </div>
+        <div className="flex items-center gap-2.5 font-medium text-muted">
+          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-cream-soft font-mono text-xs font-bold text-muted">
+            3
+          </span>
+          <span>Sistem hitung selisih &amp; pajak otomatis</span>
+        </div>
+      </div>
+
+      {error && (
+        <m.div
+          role="alert"
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
+          className="flex items-start gap-3 rounded-2xl border border-danger/30 bg-danger-soft px-5 py-4 text-sm text-danger"
+        >
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="font-bold">{error.message}</p>
+            <p className="text-xs leading-relaxed">
+              Cara memperbaiki: {error.fix}
+            </p>
+          </div>
+        </m.div>
       )}
 
-      {/* Demo Presets */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div className="bg-charcoal text-white rounded-3xl p-7 flex flex-col justify-between border border-charcoal-deep shadow-sm">
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-lime text-ink px-3 py-1 text-xs font-bold mb-4">
-              <Play className="w-3.5 h-3.5" />
-              100% SINTETIS • 25 ORDER
-            </span>
-            <h2 className="text-2xl font-bold tracking-tight mb-2">
-              Demo Utama
-            </h2>
-            <p className="text-sm text-zinc-300 leading-relaxed mb-6">
-              Data gabungan Shopee &amp; TikTok Shop untuk{" "}
-              <strong className="text-white">Kopi Nusantara Sintetis</strong>{" "}
-              (omzet Rp38.000.000, YTD Rp480.000.000 / 96% ambang PMK 37/2025)
-              dengan temuan diskon admin, retur COD, 3 foto bukti ongkir, dan
-              erosi margin SKU.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={submitting !== null}
-            onClick={() => launchDemo("standard")}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-lime hover:bg-lime-hover disabled:opacity-60 text-ink font-semibold px-5 py-3.5 transition-colors cursor-pointer"
-          >
-            {submitting === "standard" ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Membuat Settlement Batch...
-              </>
-            ) : (
-              <>
-                Jalankan Demo Utama
-                <Play className="w-4 h-4" />
-              </>
-            )}
-          </button>
+      <section aria-labelledby="demo-presets-heading" className="space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="demo-presets-heading" className="text-lg font-bold text-ink">
+            Mulai cepat dengan data contoh
+          </h2>
+          <span className="text-xs text-muted">
+            100% data simulasi, tanpa data pribadi asli
+          </span>
         </div>
 
-        <div className="bg-white rounded-3xl p-7 flex flex-col justify-between border border-border-soft shadow-sm">
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-cream-soft text-charcoal px-3 py-1 text-xs font-bold mb-4 border border-border-soft">
-              <Sparkles className="w-3.5 h-3.5" />
-              SCHEMA DRIFT • 12 ORDER
-            </span>
-            <h2 className="text-2xl font-bold tracking-tight text-ink mb-2">
-              Demo Schema-Drift
-            </h2>
-            <p className="text-sm text-muted leading-relaxed mb-6">
-              Dataset 12 transaksi dengan header Bahasa Indonesia berubah
-              (mis. <span className="font-mono text-xs">ID Orderan</span>,{" "}
-              <span className="font-mono text-xs">Omzet Bruto</span>,{" "}
-              <span className="font-mono text-xs">Biaya Layanan Platform</span>)
-              untuk menguji inferensi <strong>Schema Mapping</strong> dan cache
-              SHA-256.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={submitting !== null}
-            onClick={() => launchDemo("schema_drift")}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-charcoal hover:bg-charcoal-deep disabled:opacity-60 text-white font-semibold px-5 py-3.5 transition-colors cursor-pointer"
-          >
-            {submitting === "schema_drift" ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Membuat Settlement Batch...
-              </>
-            ) : (
-              <>
-                Jalankan Demo Schema-Drift
-                <Sparkles className="w-4 h-4" />
-              </>
-            )}
-          </button>
-        </div>
-      </section>
-
-      {/* Editable Store Context */}
-      <section className="bg-white rounded-3xl p-7 border border-border-soft shadow-sm">
-        <div className="flex items-center gap-2.5 mb-5">
-          <div className="w-9 h-9 rounded-full bg-cream-soft flex items-center justify-center text-charcoal">
-            <Settings2 className="w-4 h-4" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold text-ink">
-              Store Context (Default &amp; Profil Sintetis)
-            </h2>
-            <p className="text-xs text-muted">
-              Digunakan untuk Tax Threshold Radar PMK 37/2025 dan estimasi HPP
-              bila kolom <span className="font-mono">cogs_idr</span> kosong.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold text-charcoal">Nama Toko</span>
-            <input
-              type="text"
-              value={storeName}
-              onChange={(e) => setStoreName(e.target.value)}
-              className="w-full rounded-xl border border-border-soft bg-cream/60 px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold text-charcoal">
-              Nama Pemilik (Sintetis)
-            </span>
-            <input
-              type="text"
-              value={ownerName}
-              onChange={(e) => setOwnerName(e.target.value)}
-              className="w-full rounded-xl border border-border-soft bg-cream/60 px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold text-charcoal">
-              NPWP Fiktif
-            </span>
-            <input
-              type="text"
-              value={fictionalNpwp}
-              onChange={(e) => setFictionalNpwp(e.target.value)}
-              className="w-full rounded-xl border border-border-soft bg-cream/60 px-3.5 py-2.5 text-sm font-mono text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
-            />
-          </label>
-          <label className="block space-y-1.5 md:col-span-2 lg:col-span-2">
-            <span className="text-xs font-semibold text-charcoal">Alamat Toko</span>
-            <input
-              type="text"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              className="w-full rounded-xl border border-border-soft bg-cream/60 px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold text-charcoal">
-              Omzet YTD Sebelumnya (Rp)
-            </span>
-            <input
-              type="number"
-              min={0}
-              step={1000000}
-              value={ytdPrior}
-              onChange={(e) => setYtdPrior(e.target.value)}
-              className="w-full rounded-xl border border-border-soft bg-cream/60 px-3.5 py-2.5 text-sm font-mono tabular-nums text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
-            />
-            <span className="text-[11px] font-mono text-muted">
-              {formatRupiah(Math.max(0, Math.trunc(Number(ytdPrior) || 0)))}
-            </span>
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold text-charcoal">
-              Target Margin Minimum (%)
-            </span>
-            <input
-              type="number"
-              min={0}
-              max={95}
-              step={0.5}
-              value={targetMarginPct}
-              onChange={(e) => setTargetMarginPct(e.target.value)}
-              className="w-full rounded-xl border border-border-soft bg-cream/60 px-3.5 py-2.5 text-sm font-mono tabular-nums text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
-            />
-            <span className="text-[11px] font-mono text-muted">
-              {Math.round((Number(targetMarginPct) || 0) * 100)} bps (
-              {formatBpsPercent(
-                Math.round((Number(targetMarginPct) || 0) * 100)
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <div className="flex flex-col justify-between rounded-3xl bg-charcoal p-6 text-white sm:p-7">
+            <div className="space-y-3">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-lime">
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                25 pesanan · contoh lengkap
+              </span>
+              <h3 className="text-2xl font-extrabold tracking-tight">
+                Data Toko Contoh
+              </h3>
+              <p className="text-sm leading-relaxed text-zinc-300">
+                Contoh toko{" "}
+                <strong className="text-white">Kopi Nusantara Sintetis</strong>{" "}
+                dengan potongan admin berlebih, ongkir retur COD, 3 foto resi,
+                margin produk tipis, dan omzet mendekati batas pajak Rp500 juta.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={submitting !== null}
+              onClick={() => launchDemo("standard")}
+              className="mt-6 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-lime px-5 py-3 text-sm font-bold text-ink transition-all duration-150 hover:bg-lime-hover active:scale-[0.98] disabled:opacity-60"
+            >
+              {submitting === "standard" ? (
+                <>
+                  <Loader2
+                    className="h-4 w-4 motion-safe:animate-spin"
+                    aria-hidden="true"
+                  />
+                  Menyiapkan hasil...
+                </>
+              ) : (
+                <>
+                  <span>Coba Data Toko Contoh</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </>
               )}
-              )
-            </span>
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold text-charcoal">
-              Estimasi Default HPP/COGS (%)
-            </span>
-            <input
-              type="number"
-              min={0}
-              max={99}
-              step={1}
-              value={defaultCogsPct}
-              onChange={(e) => setDefaultCogsPct(e.target.value)}
-              className="w-full rounded-xl border border-border-soft bg-cream/60 px-3.5 py-2.5 text-sm font-mono tabular-nums text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
-            />
-            <span className="text-[11px] font-mono text-muted">
-              {Math.round((Number(defaultCogsPct) || 0) * 100)} bps (dipakai bila
-              COGS kosong)
-            </span>
-          </label>
+            </button>
+          </div>
+
+          <div className="flex flex-col justify-between rounded-3xl border border-border-soft bg-white p-6 sm:p-7">
+            <div className="space-y-3">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-charcoal">
+                <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
+                12 pesanan · kolom berbeda
+              </span>
+              <h3 className="text-2xl font-extrabold tracking-tight text-ink">
+                Coba Format Kolom Berbeda
+              </h3>
+              <p className="text-sm leading-relaxed text-muted">
+                Contoh laporan dengan nama kolom yang berbeda dari standar (mis.{" "}
+                <span className="font-mono text-xs text-ink">ID Orderan</span>,{" "}
+                <span className="font-mono text-xs text-ink">Omzet Bruto</span>)
+                untuk melihat cara sistem mengenalinya otomatis.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={submitting !== null}
+              onClick={() => launchDemo("schema_drift")}
+              className="mt-6 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-charcoal px-5 py-3 text-sm font-semibold text-white transition-all duration-150 hover:bg-charcoal-deep active:scale-[0.98] disabled:opacity-60"
+            >
+              {submitting === "schema_drift" ? (
+                <>
+                  <Loader2
+                    className="h-4 w-4 motion-safe:animate-spin"
+                    aria-hidden="true"
+                  />
+                  Menyiapkan hasil...
+                </>
+              ) : (
+                <>
+                  <span>Coba Format Kolom Berbeda</span>
+                  <GitBranch className="h-4 w-4" aria-hidden="true" />
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </section>
 
-      {/* Custom Upload Form */}
       <form
         onSubmit={handleCustomUpload}
-        className="bg-white rounded-3xl p-7 border border-border-soft shadow-sm space-y-6"
+        className="space-y-8 border-t border-border-soft pt-8"
       >
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-full bg-lime flex items-center justify-center text-ink">
-            <Upload className="w-4 h-4" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold text-ink">
-              Unggah Laporan Sendiri (.csv / .xlsx)
-            </h2>
-            <p className="text-xs text-muted">
-              Maks. 200 baris transaksi, file maks. 2 MB, hingga 3 foto bukti
-              ongkir (dikompresi otomatis di browser, total &lt; 4 MB).
-            </p>
-          </div>
+        <div className="space-y-1">
+          <h2 className="text-xl font-extrabold text-ink">
+            Atau unggah laporan toko Anda sendiri
+          </h2>
+          <p className="text-sm text-muted">
+            Maksimal 200 pesanan, ukuran file laporan maksimal 2 MB, dan hingga
+            3 foto resi atau timbangan (opsional).
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border-soft bg-cream/50 hover:bg-cream px-5 py-8 text-center cursor-pointer transition-colors">
-            <FileSpreadsheet className="w-7 h-7 text-charcoal" />
-            <span className="text-sm font-semibold text-ink">
-              {reportFile ? reportFile.name : "Pilih file CSV atau Excel (.xlsx)"}
-            </span>
-            <span className="text-xs text-muted font-mono">
-              {reportFile
-                ? formatBytes(reportFile.size)
-                : "Maks. 2 MB • 200 baris"}
-            </span>
-            <input
-              type="file"
-              accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              className="sr-only"
-              onChange={(e) => {
-                setError(null);
-                const file = e.target.files?.[0] ?? null;
-                setReportFile(file);
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <div className="relative">
+            <label
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDraggingReport(true);
               }}
-            />
-          </label>
+              onDragLeave={() => setDraggingReport(false)}
+              onDrop={handleReportDrop}
+              className={`flex min-h-[156px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-5 py-8 text-center transition-colors focus-within:ring-2 focus-within:ring-charcoal ${
+                draggingReport
+                  ? "border-charcoal bg-lime/30"
+                  : reportFile
+                    ? "border-charcoal bg-cream-soft"
+                    : "border-border-soft bg-white hover:bg-cream-soft/60"
+              }`}
+            >
+              <FileSpreadsheet
+                className="h-7 w-7 text-charcoal"
+                aria-hidden="true"
+              />
+              <span className="break-all text-sm font-bold text-ink">
+                {reportFile
+                  ? reportFile.name
+                  : "Pilih file laporan (.csv atau .xlsx)"}
+              </span>
+              <span className="text-xs text-muted">
+                {reportFile
+                  ? `${formatBytes(reportFile.size)} · Siap dicek`
+                  : "Seret file ke sini atau klik untuk memilih"}
+              </span>
+              <input
+                type="file"
+                accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                className="sr-only"
+                onChange={(e) => {
+                  setError(null);
+                  setReportFile(e.target.files?.[0] ?? null);
+                }}
+              />
+            </label>
+            {reportFile && (
+              <button
+                type="button"
+                onClick={() => setReportFile(null)}
+                aria-label={`Hapus file ${reportFile.name}`}
+                className="absolute top-2.5 right-2.5 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-border-soft bg-white text-charcoal transition-colors hover:bg-cream-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
 
-          <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border-soft bg-cream/50 hover:bg-cream px-5 py-8 text-center cursor-pointer transition-colors">
-            <ImagePlus className="w-7 h-7 text-charcoal" />
-            <span className="text-sm font-semibold text-ink">
+          <label
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (images.length < MAX_IMAGES && !compressingImages) {
+                setDraggingImages(true);
+              }
+            }}
+            onDragLeave={() => setDraggingImages(false)}
+            onDrop={handleImageDrop}
+            className={`flex min-h-[156px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-5 py-8 text-center transition-colors focus-within:ring-2 focus-within:ring-charcoal ${
+              draggingImages
+                ? "border-charcoal bg-lime/30"
+                : "border-border-soft bg-white hover:bg-cream-soft/60"
+            }`}
+          >
+            <ImagePlus className="h-7 w-7 text-charcoal" aria-hidden="true" />
+            <span className="text-sm font-bold text-ink">
               {compressingImages
-                ? "Mengompresi gambar..."
-                : `Tambah Foto Bukti (${images.length}/${MAX_IMAGES})`}
+                ? "Mengecilkan ukuran foto..."
+                : `Foto resi atau timbangan (${images.length}/${MAX_IMAGES})`}
             </span>
             <span className="text-xs text-muted">
-              Opsional • PNG, JPEG, WebP • dikompresi klien
+              Opsional: tambahkan jika ingin cek selisih berat paket
             </span>
             <input
               type="file"
@@ -553,73 +589,210 @@ export default function UploadWorkspaceForm() {
           </label>
         </div>
 
-        {images.length > 0 && (
-          <div className="space-y-2.5">
-            {images.map((img, idx) => (
-              <div
-                key={`${img.file.name}-${idx}`}
-                className="flex flex-col sm:flex-row sm:items-center gap-2.5 rounded-2xl bg-cream-soft border border-border-soft px-4 py-2.5 text-xs"
-              >
-                <div className="flex items-center gap-2 min-w-0 sm:flex-1">
-                  <span className="font-medium text-ink truncate">
-                    {img.file.name}
-                  </span>
-                  <span className="font-mono text-muted shrink-0">
-                    {formatBytes(img.compressedBytes)}
-                  </span>
-                </div>
-                <input
-                  type="text"
-                  value={img.trackingNumber}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setImages((prev) =>
-                      prev.map((item, i) =>
-                        i === idx ? { ...item, trackingNumber: val } : item
-                      )
-                    );
-                  }}
-                  placeholder="No. Resi (opsional)"
-                  aria-label={`No. Resi untuk ${img.file.name}`}
-                  maxLength={128}
-                  className="w-full sm:w-56 rounded-xl border border-border-soft bg-white px-3 py-1.5 text-xs font-mono text-ink placeholder:font-sans placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-charcoal"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    setImages((prev) => prev.filter((_, i) => i !== idx))
-                  }
-                  aria-label={`Hapus ${img.file.name}`}
-                  className="self-end sm:self-center text-muted hover:text-ink cursor-pointer p-1"
+        <AnimatePresence initial={false}>
+          {images.length > 0 && (
+            <div className="space-y-2.5">
+              {images.map((img, idx) => (
+                <m.div
+                  key={`${img.file.name}-${idx}`}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+                  className="flex flex-col gap-2.5 rounded-2xl border border-border-soft bg-cream-soft px-4 py-2.5 text-xs sm:flex-row sm:items-center"
                 >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+                  <div className="flex min-w-0 items-center gap-2 sm:flex-1">
+                    <span className="truncate font-semibold text-ink">
+                      {img.file.name}
+                    </span>
+                    <span className="shrink-0 font-mono text-muted">
+                      {formatBytes(img.compressedBytes)}
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    value={img.trackingNumber}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setImages((prev) =>
+                        prev.map((item, i) =>
+                          i === idx ? { ...item, trackingNumber: val } : item
+                        )
+                      );
+                    }}
+                    placeholder="No. Resi (opsional)"
+                    aria-label={`No. Resi untuk ${img.file.name}`}
+                    maxLength={128}
+                    className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3 py-2 font-mono text-xs text-ink placeholder:font-sans placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-charcoal sm:w-56"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setImages((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    aria-label={`Hapus ${img.file.name}`}
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center self-end rounded-xl text-charcoal transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal sm:self-center"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </m.div>
+              ))}
+            </div>
+          )}
+        </AnimatePresence>
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-border-soft">
-          <div className="text-xs text-muted font-mono">
-            Total muatan: {formatBytes(totalSelectedBytes)} / 4.00 MB
+        <details className="border-t border-border-soft pt-5">
+          <summary className="inline-flex min-h-[44px] items-center gap-2 text-sm font-bold text-ink hover:text-charcoal">
+            <Settings2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Ubah profil toko &amp; modal rata-rata (opsional)</span>
+          </summary>
+
+          <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-charcoal">
+                Nama Toko
+              </span>
+              <input
+                type="text"
+                value={storeName}
+                onChange={(e) => setStoreName(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-charcoal">
+                Nama Pemilik
+              </span>
+              <input
+                type="text"
+                value={ownerName}
+                onChange={(e) => setOwnerName(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-charcoal">
+                Nomor NPWP (boleh kosong / contoh)
+              </span>
+              <input
+                type="text"
+                value={fictionalNpwp}
+                onChange={(e) => setFictionalNpwp(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3.5 py-2.5 font-mono text-sm text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
+              />
+            </label>
+            <label className="block space-y-1.5 md:col-span-2">
+              <span className="text-xs font-semibold text-charcoal">
+                Alamat Toko
+              </span>
+              <input
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3.5 py-2.5 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-charcoal">
+                Omzet Tahun Ini Sebelumnya (Rp)
+              </span>
+              <input
+                type="number"
+                min={0}
+                step={1000000}
+                value={ytdPrior}
+                onChange={(e) => setYtdPrior(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3.5 py-2.5 font-mono text-sm text-ink tabular-nums focus:outline-none focus:ring-2 focus:ring-charcoal"
+              />
+              <span className="text-[11px] font-mono text-muted">
+                {formatRupiah(Math.max(0, Math.trunc(Number(ytdPrior) || 0)))}
+              </span>
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-charcoal">
+                Target Untung Minimum (%)
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={95}
+                step={0.5}
+                value={targetMarginPct}
+                onChange={(e) => setTargetMarginPct(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3.5 py-2.5 font-mono text-sm text-ink tabular-nums focus:outline-none focus:ring-2 focus:ring-charcoal"
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-semibold text-charcoal">
+                Perkiraan Modal Barang (%)
+              </span>
+              <input
+                type="number"
+                min={0}
+                max={99}
+                step={1}
+                value={defaultCogsPct}
+                onChange={(e) => setDefaultCogsPct(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3.5 py-2.5 font-mono text-sm text-ink tabular-nums focus:outline-none focus:ring-2 focus:ring-charcoal"
+              />
+              <span className="text-[11px] text-muted">
+                Dipakai bila kolom modal di laporan Anda kosong.
+              </span>
+            </label>
           </div>
-          <button
-            type="submit"
-            disabled={submitting !== null || compressingImages || !reportFile}
-            className="inline-flex items-center justify-center gap-2 rounded-full bg-lime hover:bg-lime-hover disabled:opacity-50 text-ink font-semibold px-6 py-3 transition-colors cursor-pointer"
-          >
-            {submitting === "custom" ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Mengunggah...
-              </>
-            ) : (
-              <>
-                Buat Settlement Batch
-                <Upload className="w-4 h-4" />
-              </>
-            )}
-          </button>
+        </details>
+
+        <div className="space-y-3 border-t border-border-soft pt-5">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <span className="font-mono text-xs text-muted">
+              Total ukuran: {formatBytes(totalSelectedBytes)} / 4.00 MB
+            </span>
+            <button
+              type="submit"
+              disabled={submitting !== null || compressingImages || !reportFile}
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-lime px-7 py-3 text-sm font-bold text-ink transition-all duration-150 hover:bg-lime-hover active:scale-[0.98] disabled:opacity-50"
+            >
+              {submitting === "custom" ? (
+                <>
+                  <Loader2
+                    className="h-4 w-4 motion-safe:animate-spin"
+                    aria-hidden="true"
+                  />
+                  Memulai pengecekan...
+                </>
+              ) : (
+                <>
+                  <span>Mulai Cek Laporan</span>
+                  <Upload className="h-4 w-4" aria-hidden="true" />
+                </>
+              )}
+            </button>
+          </div>
+
+          <p className="text-xs leading-relaxed text-muted">
+            Dengan melanjutkan, Anda menyetujui{" "}
+            <Link
+              href="/terms"
+              className="font-medium text-ink underline underline-offset-2"
+            >
+              Syarat &amp; Ketentuan
+            </Link>
+            ,{" "}
+            <Link
+              href="/privacy"
+              className="font-medium text-ink underline underline-offset-2"
+            >
+              Kebijakan Privasi
+            </Link>
+            , dan{" "}
+            <Link
+              href="/disclaimer"
+              className="font-medium text-ink underline underline-offset-2"
+            >
+              Penafian Pajak
+            </Link>{" "}
+            kami.
+          </p>
         </div>
       </form>
     </div>

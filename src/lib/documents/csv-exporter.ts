@@ -17,7 +17,7 @@ export const SKU_PRICE_CSV_HEADERS = [
 
 /**
  * Neutralizes spreadsheet formula injection characters (`=`, `+`, `-`, `@`,
- * `\t`, `\r` — including when preceded by leading whitespace) by prefixing a
+ * `\t`, `\r`, including when preceded by leading whitespace) by prefixing a
  * single quote, then applies RFC 4180 CSV quoting when needed.
  */
 export function sanitizeCsvCell(value: string): string {

@@ -193,7 +193,7 @@ export function verifyDraftsTwoLayer(
     }
   };
 
-  // Layer 1 — Gate 1: Dispute Pack structured numbers
+  // Layer 1, Gate 1: Dispute Pack structured numbers
   const g1 = drafts.dispute_draft.structured_numbers;
   checkEqual("gate1.total_leakage_idr", g1.total_leakage_idr, summary.total_leakage_idr);
   checkEqual(
@@ -214,7 +214,7 @@ export function verifyDraftsTwoLayer(
   checkEqual("gate1.total_orders", g1.total_orders, summary.total_orders);
   checkEqual("gate1.gross_revenue_idr", g1.gross_revenue_idr, summary.gross_revenue_idr);
 
-  // Layer 1 — Gate 2: Tax Declaration (PMK 37/2025) structured numbers
+  // Layer 1, Gate 2: Tax Declaration (PMK 37/2025) structured numbers
   const g2 = drafts.tax_draft.structured_numbers;
   checkEqual(
     "gate2.ytd_prior_revenue_idr",
@@ -239,7 +239,7 @@ export function verifyDraftsTwoLayer(
   );
   checkEqual("gate2.tax_status", g2.tax_status, summary.tax_status);
 
-  // Layer 1 — Gate 3: SKU Price Update structured numbers
+  // Layer 1, Gate 3: SKU Price Update structured numbers
   const g3 = drafts.pricing_draft.structured_numbers;
   checkEqual("gate3.eroded_sku_count", g3.eroded_sku_count, summary.eroded_sku_count);
   checkEqual("gate3.sku_items.length", g3.sku_items.length, skuRecommendations.length);
@@ -294,7 +294,7 @@ export function verifyDraftsTwoLayer(
     }
   }
 
-  // Layer 2 — Scan explicit Rp... literals across all 3 narrative_text strings
+  // Layer 2: verify explicit Rp... literals across all three narrative strings.
   const whitelist = buildDeterministicWhitelist(
     summary,
     findings,
@@ -401,7 +401,7 @@ export function buildVerifiedDeterministicDrafts(
 
   return {
     dispute_draft: {
-      title: `Dispute Pack — ${storeContext.store_name}`,
+      title: `Dispute Pack: ${storeContext.store_name}`,
       structured_numbers: {
         total_leakage_idr: summary.total_leakage_idr,
         admin_discount_leakage_idr: summary.admin_discount_leakage_idr,
@@ -414,7 +414,7 @@ export function buildVerifiedDeterministicDrafts(
       regulation_refs: [PERMEN_UMKM_REF, COD_RETURN_REF, SHIPPING_FORENSICS_REF],
     },
     tax_draft: {
-      title: `Tax Declaration ${PMK37_REF} — ${storeContext.store_name}`,
+      title: `Tax Declaration ${PMK37_REF}: ${storeContext.store_name}`,
       structured_numbers: {
         ytd_prior_revenue_idr: summary.ytd_prior_revenue_idr,
         batch_gross_revenue_idr: summary.gross_revenue_idr,
@@ -427,7 +427,7 @@ export function buildVerifiedDeterministicDrafts(
       regulation_refs: [PMK37_REF],
     },
     pricing_draft: {
-      title: `SKU Price Update — ${summary.eroded_sku_count} SKU Tererosi`,
+      title: `SKU Price Update: ${summary.eroded_sku_count} SKU Tererosi`,
       structured_numbers: {
         eroded_sku_count: summary.eroded_sku_count,
         sku_items: skuItems,

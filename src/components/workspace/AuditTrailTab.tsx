@@ -1,19 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { AnimatePresence, m } from "framer-motion";
 import {
   AlertCircle,
   ArrowRight,
-  Bot,
   Calculator,
   ChevronDown,
   ChevronRight,
+  Cpu,
   Lock,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
+import { EASE_OUT_EXPO } from "@/components/landing/LandingMotionProvider";
 import type { AuditChainVerificationResult } from "@/lib/audit/hash-chain";
 import type { AuditActor, AuditLogEntry } from "@/lib/domain/types";
 
@@ -24,28 +26,43 @@ interface AuditTrailTabProps {
 
 const ACTOR_META: Record<
   AuditActor,
-  { label: string; className: string; Icon: typeof Bot }
+  { label: string; className: string; Icon: typeof Cpu }
 > = {
   AGENT_NODE: {
-    label: "AGENT_NODE",
-    className: "bg-indigo-50 text-indigo-800 border-indigo-200",
-    Icon: Bot,
+    label: "Sistem",
+    className: "bg-cream-soft text-charcoal border-border-soft",
+    Icon: Cpu,
   },
   DETERMINISTIC_TOOL: {
-    label: "DETERMINISTIC_TOOL",
+    label: "Kalkulator",
     className: "bg-charcoal text-lime border-charcoal",
     Icon: Calculator,
   },
   HUMAN_USER: {
-    label: "HUMAN_USER",
-    className: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    label: "Anda",
+    className: "bg-lime text-ink border-lime-hover",
     Icon: UserCheck,
   },
 };
 
+function formatActionLabel(actionType: string): string {
+  const labels: Record<string, string> = {
+    BATCH_CREATED: "Sesi pengecekan dibuat",
+    SCHEMA_NORMALIZED: "Format kolom laporan dibaca",
+    SHIPPING_FORENSICS_CHECK: "Pemeriksaan ongkir dan foto resi",
+    DETERMINISTIC_AUDIT_COMPLETED: "Perhitungan selisih selesai",
+    NEURO_SYMBOLIC_VERIFIER_RETRY: "Pemeriksaan ulang angka draf",
+    NEURO_SYMBOLIC_VERIFIED: "Angka draf terverifikasi (selisih Rp0)",
+    GATE_1_DISPUTE_RESOLVED: "Keputusan Surat Klaim disimpan",
+    GATE_2_TAX_PMK37_RESOLVED: "Keputusan Surat Pajak disimpan",
+    GATE_3_SKU_PRICING_RESOLVED: "Keputusan Harga Produk disimpan",
+  };
+  return labels[actionType] ?? actionType.replace(/_/g, " ").toLowerCase();
+}
+
 function truncateHash(hash: string): string {
   if (!hash || hash === "GENESIS") {
-    return "GENESIS";
+    return "AWAL";
   }
   if (hash.length <= 16) {
     return hash;
@@ -89,12 +106,14 @@ export function AuditTrailTab({ batchId, initialLogs }: AuditTrailTabProps) {
       );
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data?.error || "Gagal memuat Audit Chain.");
+        throw new Error(data?.error || "Riwayat belum berhasil dimuat.");
       }
       setEntries(Array.isArray(data.entries) ? data.entries : []);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Gagal memuat Audit Chain."
+        err instanceof Error
+          ? err.message
+          : "Riwayat belum berhasil dimuat."
       );
     } finally {
       setLoadingLogs(false);
@@ -117,7 +136,7 @@ export function AuditTrailTab({ batchId, initialLogs }: AuditTrailTabProps) {
         );
         const data = await res.json();
         if (!res.ok) {
-          throw new Error(data?.error || "Gagal memuat Audit Chain.");
+          throw new Error(data?.error || "Riwayat belum berhasil dimuat.");
         }
         if (!cancelled) {
           setEntries(Array.isArray(data.entries) ? data.entries : []);
@@ -125,7 +144,9 @@ export function AuditTrailTab({ batchId, initialLogs }: AuditTrailTabProps) {
       } catch (err) {
         if (!cancelled) {
           setError(
-            err instanceof Error ? err.message : "Gagal memuat Audit Chain."
+            err instanceof Error
+              ? err.message
+              : "Riwayat belum berhasil dimuat."
           );
         }
       } finally {
@@ -151,16 +172,15 @@ export function AuditTrailTab({ batchId, initialLogs }: AuditTrailTabProps) {
       );
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data?.error || "Gagal memverifikasi rantai hash.");
+        throw new Error(data?.error || "Gagal memeriksa keaslian riwayat.");
       }
       setVerification(data as AuditChainVerificationResult);
-      // Keep displayed entries fresh alongside verification status.
       void fetchLogs();
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : "Gagal memverifikasi rantai hash."
+          : "Gagal memeriksa keaslian riwayat."
       );
     } finally {
       setVerifying(false);
@@ -172,34 +192,32 @@ export function AuditTrailTab({ batchId, initialLogs }: AuditTrailTabProps) {
   }
 
   return (
-    <section
-      aria-label="Audit Chain Trail"
-      className="bg-white rounded-3xl p-6 border border-border-soft space-y-5"
-    >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <section aria-label="Riwayat Verifikasi" className="space-y-5">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-charcoal font-bold text-lg">
-            <Lock className="w-4 h-4 shrink-0" />
-            <h2>Audit Chain (SHA-256)</h2>
-            <span className="inline-flex items-center rounded-full bg-cream-soft border border-border-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-charcoal tabular-nums">
-              {entries.length} entri
+          <div className="flex flex-wrap items-center gap-2 text-lg font-bold text-ink">
+            <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <h2>Riwayat Verifikasi Anti-Diubah</h2>
+            <span className="font-mono text-xs font-semibold text-muted tabular-nums">
+              · {entries.length} catatan
             </span>
           </div>
-          <p className="text-xs sm:text-sm text-muted">
-            Jejak audit tamper-evident terisolasi per Settlement Batch, dihitung
-            berurutan dari <code className="font-mono text-charcoal">GENESIS</code>.
+          <p className="text-xs text-muted sm:text-sm">
+            Setiap perhitungan dan persetujuan Anda dicatat berurutan dengan
+            kode pengaman agar tidak dapat diubah diam-diam.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void fetchLogs()}
             disabled={loadingLogs || verifying}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border-soft bg-cream hover:bg-cream-soft px-3.5 py-2 text-xs font-semibold text-charcoal transition disabled:opacity-50 cursor-pointer"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-soft bg-white px-4 text-xs font-semibold text-charcoal transition-colors hover:bg-cream-soft disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 ${loadingLogs ? "animate-spin" : ""}`}
+              className={`h-3.5 w-3.5 ${loadingLogs ? "motion-safe:animate-spin" : ""}`}
+              aria-hidden="true"
             />
             Muat Ulang
           </button>
@@ -208,115 +226,143 @@ export function AuditTrailTab({ batchId, initialLogs }: AuditTrailTabProps) {
             type="button"
             onClick={() => void handleVerify()}
             disabled={verifying}
-            className="inline-flex items-center gap-1.5 rounded-full bg-charcoal hover:bg-charcoal-deep text-lime px-4 py-2 text-xs font-bold transition disabled:opacity-60 cursor-pointer"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-charcoal px-4 text-xs font-bold text-lime transition-colors hover:bg-charcoal-deep disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal focus-visible:ring-offset-2"
           >
-            <ShieldCheck className="w-4 h-4" />
-            {verifying ? "Memverifikasi…" : "Verifikasi Rantai Hash"}
+            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+            {verifying ? "Memeriksa..." : "Cek Keaslian Riwayat"}
           </button>
         </div>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs sm:text-sm text-red-900"
-        >
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {verification && verification.valid && (
-        <div
-          role="status"
-          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3.5 text-emerald-950"
-        >
-          <div className="flex items-center gap-2.5">
-            <ShieldCheck className="w-5 h-5 shrink-0 text-emerald-600" />
-            <div>
-              <p className="text-sm font-bold">Rantai Hash Terverifikasi</p>
-              <p className="text-xs text-emerald-800">
-                Seluruh{" "}
-                <strong className="font-mono tabular-nums">
-                  {verification.checked_count}
-                </strong>{" "}
-                entri cocok dari <code className="font-mono">GENESIS</code> tanpa
-                indikasi modifikasi.
+      <AnimatePresence initial={false}>
+        {error && (
+          <m.div
+            key="audit-error"
+            role="alert"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+            className="flex items-start gap-2.5 rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-xs text-danger sm:text-sm"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="space-y-0.5">
+              <p className="font-semibold">{error}</p>
+              <p className="text-xs">
+                Cara memperbaiki: tekan tombol Muat Ulang di atas untuk mencoba
+                kembali.
               </p>
             </div>
-          </div>
-          <span className="inline-flex self-start sm:self-center rounded-full bg-emerald-600 text-white px-3 py-1 font-mono text-[11px] font-bold uppercase tracking-wide">
-            VALID
-          </span>
-        </div>
-      )}
+          </m.div>
+        )}
 
-      {verification && !verification.valid && (
-        <div
-          role="alert"
-          className="rounded-2xl border border-red-300 bg-red-50 px-4 py-3.5 text-red-950 space-y-2"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <ShieldAlert className="w-5 h-5 shrink-0 text-red-600" />
+        {verification && verification.valid && (
+          <m.div
+            key="audit-valid"
+            role="status"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
+            className="flex flex-col justify-between gap-2 rounded-2xl bg-charcoal px-5 py-4 text-white sm:flex-row sm:items-center"
+          >
+            <div className="flex items-center gap-3">
+              <ShieldCheck
+                className="h-5 w-5 shrink-0 text-lime"
+                aria-hidden="true"
+              />
               <div>
-                <p className="text-sm font-bold">
-                  Terdeteksi Manipulasi pada Entri #{verification.broken_at_seq}
+                <p className="text-sm font-bold text-lime">
+                  Semua catatan asli dan utuh
                 </p>
-                <p className="text-xs text-red-800">
-                  {verification.reason ||
-                    "Hash SHA-256 tidak cocok dengan payload tersimpan."}
+                <p className="text-xs text-zinc-300">
+                  {verification.checked_count} catatan diperiksa berurutan tanpa
+                  ada satu pun yang berubah.
                 </p>
               </div>
             </div>
-            <span className="inline-flex self-start sm:self-center rounded-full bg-red-600 text-white px-3 py-1 font-mono text-[11px] font-bold uppercase tracking-wide">
-              TAMPERED
+            <span className="self-start rounded-full bg-lime px-3 py-1 font-mono text-[11px] font-bold text-ink uppercase sm:self-center">
+              UTUH
             </span>
-          </div>
-          {(verification.expected_hash || verification.actual_hash) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 font-mono text-[11px]">
-              <div className="rounded-xl bg-white/80 border border-red-200 px-3 py-1.5">
-                <span className="text-red-700 font-sans font-semibold block text-[10px] uppercase">
-                  Hash Diharapkan
-                </span>
-                <span className="break-all text-red-950">
-                  {verification.expected_hash
-                    ? truncateHash(verification.expected_hash)
-                    : "-"}
-                </span>
+          </m.div>
+        )}
+
+        {verification && !verification.valid && (
+          <m.div
+            key="audit-tampered"
+            role="alert"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
+            className="space-y-2 rounded-2xl border border-danger/40 bg-danger-soft px-5 py-4 text-danger"
+          >
+            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+              <div className="flex items-center gap-2.5">
+                <ShieldAlert className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <div>
+                  <p className="text-sm font-bold">
+                    Terdeteksi perubahan pada catatan #{verification.broken_at_seq}
+                  </p>
+                  <p className="text-xs">
+                    {verification.reason ||
+                      "Kode pengaman tidak cocok dengan isi catatan yang tersimpan."}
+                  </p>
+                </div>
               </div>
-              <div className="rounded-xl bg-white/80 border border-red-200 px-3 py-1.5">
-                <span className="text-red-700 font-sans font-semibold block text-[10px] uppercase">
-                  Hash Tersimpan
-                </span>
-                <span className="break-all text-red-950">
-                  {verification.actual_hash
-                    ? truncateHash(verification.actual_hash)
-                    : "-"}
-                </span>
-              </div>
+              <span className="self-start rounded-full bg-danger px-3 py-1 font-mono text-[11px] font-bold text-white uppercase sm:self-center">
+                BERUBAH
+              </span>
             </div>
-          )}
-        </div>
-      )}
+          </m.div>
+        )}
+      </AnimatePresence>
 
       {loadingLogs && entries.length === 0 ? (
-        <div className="rounded-2xl bg-cream/70 border border-border-soft px-5 py-8 text-center text-sm text-muted">
-          Memuat entri Audit Chain…
+        <div
+          className="space-y-3"
+          aria-live="polite"
+          aria-label="Memuat riwayat verifikasi"
+        >
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
+              className="space-y-2.5 border-b border-border-soft py-4 motion-safe:animate-pulse"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <div className="h-5 w-10 rounded-md bg-cream-soft" />
+                  <div className="h-5 w-24 rounded-full bg-cream-soft" />
+                  <div className="h-4 w-36 rounded bg-cream-soft" />
+                </div>
+                <div className="h-4 w-24 rounded bg-cream-soft" />
+              </div>
+              <div className="h-5 w-48 rounded-md bg-cream-soft" />
+            </div>
+          ))}
         </div>
       ) : entries.length === 0 ? (
-        <div className="rounded-2xl bg-cream/70 border border-border-soft px-5 py-6 text-sm text-muted">
-          Belum ada entri <strong className="text-ink">Audit Chain</strong> pada
-          Settlement Batch ini. Entri akan otomatis tercatat saat alur agen, tool
-          deterministik, atau keputusan HITL Gate dijalankan.
+        <div className="space-y-3 border-y border-border-soft py-8 text-sm text-muted">
+          <p className="font-bold text-ink">Belum ada catatan verifikasi.</p>
+          <p>
+            Catatan akan muncul otomatis begitu sistem selesai menghitung atau
+            saat Anda menyetujui salah satu langkah.
+          </p>
+          <button
+            type="button"
+            onClick={() => void fetchLogs()}
+            className="inline-flex min-h-[44px] items-center rounded-full border border-charcoal/25 bg-white px-4 text-xs font-bold text-ink transition-colors hover:bg-cream-soft"
+          >
+            Muat Ulang Riwayat
+          </button>
         </div>
       ) : (
-        <ol className="space-y-3">
+        <ol className="divide-y divide-border-soft border-t border-border-soft">
           {entries.map((entry) => {
             const actorInfo = ACTOR_META[entry.actor] ?? {
               label: entry.actor,
               className: "bg-cream-soft text-charcoal border-border-soft",
-              Icon: Bot,
+              Icon: Cpu,
             };
             const ActorIcon = actorInfo.Icon;
             const isExpanded = Boolean(expandedSeqs[entry.batch_seq]);
@@ -328,18 +374,14 @@ export function AuditTrailTab({ batchId, initialLogs }: AuditTrailTabProps) {
             return (
               <li
                 key={`${entry.batch_id}-${entry.batch_seq}`}
-                className={`rounded-2xl border p-4 transition ${
-                  isBroken
-                    ? "border-red-400 bg-red-50/70"
-                    : "border-border-soft bg-cream/40"
-                }`}
+                className={`py-4 ${isBroken ? "bg-danger-soft/70 px-3 rounded-xl" : ""}`}
               >
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <div className="flex flex-col justify-between gap-2 lg:flex-row lg:items-center">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span
-                      className={`inline-flex items-center justify-center rounded-lg px-2 py-0.5 font-mono text-xs font-bold tabular-nums ${
+                      className={`inline-flex items-center justify-center rounded-md px-2 py-0.5 font-mono text-xs font-bold tabular-nums ${
                         isBroken
-                          ? "bg-red-600 text-white"
+                          ? "bg-danger text-white"
                           : "bg-charcoal text-white"
                       }`}
                     >
@@ -347,40 +389,40 @@ export function AuditTrailTab({ batchId, initialLogs }: AuditTrailTabProps) {
                     </span>
 
                     <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold ${actorInfo.className}`}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${actorInfo.className}`}
                     >
-                      <ActorIcon className="w-3 h-3 shrink-0" />
+                      <ActorIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
                       {actorInfo.label}
                     </span>
 
-                    <span className="font-mono text-xs font-bold text-ink break-all">
-                      {entry.action_type}
+                    <span className="break-words text-xs font-bold text-ink sm:text-sm">
+                      {formatActionLabel(entry.action_type)}
                     </span>
                   </div>
 
                   <time
                     dateTime={entry.created_at}
-                    className="font-mono text-[11px] text-muted tabular-nums shrink-0"
+                    className="shrink-0 font-mono text-[11px] text-muted tabular-nums"
                   >
                     {formatTimestamp(entry.created_at)}
                   </time>
                 </div>
 
-                <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="mt-2.5 flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
                   <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-charcoal">
                     <span
                       title={entry.prev_hash}
-                      className="rounded-md bg-white border border-border-soft px-2 py-0.5"
+                      className="rounded-md bg-cream-soft px-2 py-0.5"
                     >
                       {truncateHash(entry.prev_hash)}
                     </span>
-                    <ArrowRight className="w-3.5 h-3.5 text-muted shrink-0" />
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
                     <span
                       title={entry.curr_hash}
-                      className={`rounded-md border px-2 py-0.5 font-semibold ${
+                      className={`rounded-md px-2 py-0.5 font-semibold ${
                         isBroken
-                          ? "bg-red-100 border-red-300 text-red-900"
-                          : "bg-lime/40 border-lime-hover text-ink"
+                          ? "bg-danger/15 text-danger"
+                          : "bg-lime/50 text-ink"
                       }`}
                     >
                       {truncateHash(entry.curr_hash)}
@@ -391,22 +433,30 @@ export function AuditTrailTab({ batchId, initialLogs }: AuditTrailTabProps) {
                     type="button"
                     aria-expanded={isExpanded}
                     onClick={() => toggleExpand(entry.batch_seq)}
-                    className="inline-flex items-center gap-1 self-start sm:self-center text-xs font-semibold text-charcoal hover:text-ink cursor-pointer"
+                    className="inline-flex min-h-[44px] items-center gap-1 self-start rounded-full px-2 text-xs font-semibold text-charcoal transition-colors hover:bg-cream-soft hover:text-ink sm:self-center"
                   >
                     {isExpanded ? (
-                      <ChevronDown className="w-3.5 h-3.5" />
+                      <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                     ) : (
-                      <ChevronRight className="w-3.5 h-3.5" />
+                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
-                    {isExpanded ? "Sembunyikan Payload" : "Lihat Payload JSON"}
+                    {isExpanded ? "Sembunyikan rincian" : "Lihat rincian"}
                   </button>
                 </div>
 
-                {isExpanded && (
-                  <pre className="mt-3 overflow-x-auto rounded-xl bg-charcoal text-zinc-100 p-3.5 font-mono text-[11px] leading-relaxed">
-                    {JSON.stringify(entry.payload, null, 2)}
-                  </pre>
-                )}
+                <AnimatePresence initial={false}>
+                  {isExpanded && (
+                    <m.pre
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
+                      className="mt-2 overflow-x-auto rounded-2xl bg-charcoal p-4 font-mono text-[11px] leading-relaxed text-zinc-100"
+                    >
+                      {JSON.stringify(entry.payload, null, 2)}
+                    </m.pre>
+                  )}
+                </AnimatePresence>
               </li>
             );
           })}

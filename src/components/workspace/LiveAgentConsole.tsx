@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, m } from "framer-motion";
 import {
   Activity,
   AlertCircle,
@@ -12,9 +13,9 @@ import {
   PauseCircle,
   RefreshCw,
   ShieldCheck,
-  Terminal,
   Wrench,
 } from "lucide-react";
+import { EASE_OUT_EXPO } from "@/components/landing/LandingMotionProvider";
 import type { AgentSseEvent, AgentSseEventType } from "@/lib/agent/events";
 import type { AuditLogEntry, BatchStatus } from "@/lib/domain/types";
 import {
@@ -46,10 +47,12 @@ const BADGE_CLASSES: Record<
   string
 > = {
   lime: "bg-lime text-ink border-lime-hover",
-  emerald: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-  amber: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-  sky: "bg-sky-500/15 text-sky-300 border-sky-500/30",
-  red: "bg-red-500/15 text-red-300 border-red-500/30",
+  neutral: "bg-white/10 text-zinc-200 border-white/15",
+  danger: "bg-danger-dark/15 text-danger-dark border-danger-dark/40",
+  emerald: "bg-lime text-ink border-lime-hover",
+  amber: "bg-white/10 text-zinc-200 border-white/15",
+  sky: "bg-white/10 text-zinc-200 border-white/15",
+  red: "bg-danger-dark/15 text-danger-dark border-danger-dark/40",
   zinc: "bg-white/10 text-zinc-200 border-white/15",
 };
 
@@ -67,71 +70,45 @@ function mapAuditLogToEvent(entry: AuditLogEntry): AgentSseEvent {
   const payload = entry.payload ?? {};
   const badges: NonNullable<AgentSseEvent["badges"]> = [];
   let type: AgentSseEventType = "node_complete";
-  let title = entry.action_type;
-  let message = `Tercatat pada Audit Chain #${entry.batch_seq} oleh ${entry.actor}.`;
+  let title = entry.action_type.replace(/_/g, " ");
+  let message = `Tercatat di urutan #${entry.batch_seq}.`;
 
   if (entry.action_type === "SCHEMA_NORMALIZED") {
     type = "tool_call";
     const isHit = Boolean(payload.schema_cache_hit);
     title = isHit
-      ? "lookupOrInferSchema (Cache Hit)"
-      : "lookupOrInferSchema (Schema Drift)";
+      ? "Format kolom dikenali otomatis"
+      : "Format kolom baru berhasil dibaca";
     message = isHit
-      ? `Schema Mapping diambil dari cache Neon (0 token LLM, sumber: ${String(payload.schema_source ?? "cache")}).`
-      : `Header baru terdeteksi (Schema Drift) — dipetakan via ${String(payload.schema_source ?? "deterministic_fallback")} & disimpan ke Neon.`;
+      ? "Susunan kolom sudah pernah dikenali, jadi laporan langsung diproses."
+      : "Susunan kolom berbeda dari format biasa, tetapi berhasil dipetakan otomatis.";
     badges.push(
       isHit
-        ? { label: "Cache Hit", tone: "emerald" }
-        : { label: "Schema Drift", tone: "amber" }
+        ? { label: "Format Dikenali", tone: "lime" }
+        : { label: "Format Baru", tone: "neutral" }
     );
   } else if (entry.action_type === "SHIPPING_FORENSICS_CHECK") {
     type = "tool_call";
-    title = "Shipping Forensics (Vision & Biteship)";
-    const shippingSources =
-      payload.shipping_sources && typeof payload.shipping_sources === "object"
-        ? Object.values(payload.shipping_sources as Record<string, unknown>)
-        : [];
-    if (shippingSources.includes("biteship_live")) {
-      badges.push({ label: "Biteship Live", tone: "sky" });
-    }
-    if (shippingSources.includes("local_fallback")) {
-      badges.push({ label: "Local Fallback", tone: "amber" });
-    }
-    message = `Memeriksa ${String(payload.checked_count ?? shippingSources.length)} lampiran Shipping Evidence terhadap tarif kurir.`;
+    title = "Pemeriksaan ongkir dan foto resi";
+    message = `Memeriksa ${String(payload.checked_count ?? 0)} lampiran foto resi terhadap tarif pengiriman.`;
+    badges.push({ label: "Ongkir Dicek", tone: "neutral" });
   } else if (entry.action_type === "DETERMINISTIC_AUDIT_COMPLETED") {
     type = "tool_call";
-    title = "Deterministic Audit Engine";
-    message = `Audit selesai: ${String(payload.total_orders ?? 0)} pesanan, ${String(payload.finding_count ?? 0)} Audit Finding, status pajak ${String(payload.tax_status ?? "SAFE")}.`;
-    const shippingSources =
-      payload.shipping_sources && typeof payload.shipping_sources === "object"
-        ? Object.values(payload.shipping_sources as Record<string, unknown>)
-        : [];
-    if (shippingSources.includes("biteship_live")) {
-      badges.push({ label: "Biteship Live", tone: "sky" });
-    }
-    if (shippingSources.includes("local_fallback")) {
-      badges.push({ label: "Local Fallback", tone: "amber" });
-    }
+    title = "Perhitungan selisih selesai";
+    message = `Selesai memeriksa ${String(payload.total_orders ?? 0)} pesanan dengan ${String(payload.finding_count ?? 0)} temuan.`;
   } else if (entry.action_type === "NEURO_SYMBOLIC_VERIFIER_RETRY") {
     type = "verifier_check";
-    title = `Verifier Retry #${String(payload.retry_count ?? 1)}`;
-    message = `Ditemukan ${String(payload.error_count ?? 0)} ketidaksesuaian pada draf LLM; melakukan retry drafting.`;
-    badges.push({ label: "Retry", tone: "amber" });
+    title = `Pemeriksaan ulang angka #${String(payload.retry_count ?? 1)}`;
+    message = "Ada angka yang belum cocok pada draf dan sedang diperbaiki ulang.";
+    badges.push({ label: "Periksa Ulang", tone: "neutral" });
   } else if (entry.action_type === "NEURO_SYMBOLIC_VERIFIED") {
     type = "verifier_check";
-    const fallbackUsed = Boolean(payload.verifier_fallback);
-    title = "Neuro-Symbolic Verifier: Lolos (Rp0 Diff)";
-    message = fallbackUsed
-      ? "Seluruh 3 draf HITL Gate menggunakan template deterministik terverifikasi (Rp0 selisih)."
-      : "Kedua lapis verifikasi (structured_numbers + literal Rp prosa) lolos dengan selisih Rp0.";
-    badges.push({ label: "Rp0 Diff", tone: "emerald" });
-    badges.push(
-      fallbackUsed
-        ? { label: "Deterministic Fallback", tone: "amber" }
-        : { label: "LLM Verified", tone: "lime" }
-    );
+    title = "Angka terverifikasi (Selisih Rp0)";
+    message =
+      "Semua nominal pada draf surat cocok dengan hasil perhitungan asli.";
+    badges.push({ label: "Selisih Rp0", tone: "lime" });
   } else if (entry.actor === "HUMAN_USER") {
-    badges.push({ label: "HITL Decision", tone: "lime" });
+    badges.push({ label: "Keputusan Anda", tone: "lime" });
   }
 
   return {
@@ -185,7 +162,7 @@ export function LiveAgentConsole({
   const eventSourceRef = useRef<EventSource | null>(null);
   const refreshedRef = useRef(false);
   const hasCompletedLiveStreamRef = useRef(false);
-  const [pausedGateLabel, setPausedGateLabel] = useState<string>("HITL");
+  const [pausedGateLabel, setPausedGateLabel] = useState<string>("Langkah");
 
   const closeStream = useCallback(() => {
     if (eventSourceRef.current) {
@@ -203,7 +180,7 @@ export function LiveAgentConsole({
       );
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data?.error || "Gagal memuat log historis agen.");
+        throw new Error(data?.error || "Gagal memuat catatan proses.");
       }
       const logs: AuditLogEntry[] = Array.isArray(data.entries)
         ? data.entries
@@ -213,14 +190,14 @@ export function LiveAgentConsole({
         mapped.push({
           type: "hitl_interrupt",
           node: "hitl_gate_1_dispute",
-          title: "Pause: Menunggu Keputusan HITL Gate",
+          title: "Menunggu persetujuan Anda",
           message:
-            "State LangGraph tersimpan di checkpointer Neon. Siap untuk review manusia tanpa re-streaming.",
+            "Perhitungan selesai dan tersimpan aman. Silakan tinjau langkah yang aktif.",
           timestamp:
             logs.length > 0
               ? logs[logs.length - 1].created_at
               : new Date().toISOString(),
-          badges: [{ label: "WAITING_HITL", tone: "lime" }],
+          badges: [{ label: "Menunggu Anda", tone: "lime" }],
         });
       }
       setEvents(mapped);
@@ -229,7 +206,7 @@ export function LiveAgentConsole({
       );
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : "Gagal memuat log historis agen."
+        err instanceof Error ? err.message : "Gagal memuat catatan proses."
       );
       setConnectionState("error");
     }
@@ -239,7 +216,7 @@ export function LiveAgentConsole({
     closeStream();
     refreshedRef.current = false;
     hasCompletedLiveStreamRef.current = false;
-    setPausedGateLabel("HITL");
+    setPausedGateLabel("Langkah");
     setErrorMsg(null);
     setEvents([]);
     setConnectionState("streaming");
@@ -258,11 +235,11 @@ export function LiveAgentConsole({
           hasCompletedLiveStreamRef.current = true;
           const gateNode = String(parsed.node ?? "").toLowerCase();
           if (gateNode.includes("gate_3")) {
-            setPausedGateLabel("GATE 3");
+            setPausedGateLabel("Langkah 3");
           } else if (gateNode.includes("gate_2")) {
-            setPausedGateLabel("GATE 2");
+            setPausedGateLabel("Langkah 2");
           } else if (gateNode.includes("gate_1")) {
-            setPausedGateLabel("GATE 1");
+            setPausedGateLabel("Langkah 1");
           }
           setConnectionState("paused");
           if (!refreshedRef.current) {
@@ -286,7 +263,7 @@ export function LiveAgentConsole({
           closeStream();
         }
       } catch {
-        // Ignore malformed frame safely
+        // Ignore malformed frame safely.
       }
     };
 
@@ -295,7 +272,6 @@ export function LiveAgentConsole({
     }
 
     es.onerror = () => {
-      // Only flag error if stream didn't finish normally
       if (eventSourceRef.current === es) {
         closeStream();
         setConnectionState((prev) =>
@@ -333,32 +309,32 @@ export function LiveAgentConsole({
     switch (connectionState) {
       case "streaming":
         return {
-          label: "LIVE SSE",
-          dotClass: "bg-lime animate-pulse",
+          label: "SEDANG MENGHITUNG",
+          dotClass: "bg-lime motion-safe:animate-pulse",
           pillClass: "bg-lime/15 text-lime border-lime/30",
         };
       case "paused":
         return {
-          label: `PAUSED · ${pausedGateLabel}`,
+          label: `MENUNGGU · ${pausedGateLabel}`,
           dotClass: "bg-lime",
           pillClass: "bg-lime/15 text-lime border-lime/30",
         };
       case "completed":
         return {
-          label: "COMPLETED",
-          dotClass: "bg-emerald-400",
-          pillClass: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+          label: "SELESAI",
+          dotClass: "bg-ink",
+          pillClass: "bg-lime text-ink border-lime-hover",
         };
       case "error":
         return {
-          label: "DISCONNECTED",
-          dotClass: "bg-red-400",
-          pillClass: "bg-red-500/15 text-red-300 border-red-500/30",
+          label: "TERPUTUS",
+          dotClass: "bg-danger-dark",
+          pillClass: "bg-danger-dark/15 text-danger-dark border-danger-dark/40",
         };
       default:
         return {
-          label: "RESTORED FROM NEON",
-          dotClass: "bg-emerald-400",
+          label: "TERSIMPAN",
+          dotClass: "bg-lime",
           pillClass: "bg-white/10 text-zinc-200 border-white/15",
         };
     }
@@ -370,83 +346,117 @@ export function LiveAgentConsole({
 
   return (
     <section
-      aria-label="Live Agent Reasoning Console"
-      className="rounded-3xl bg-charcoal-deep text-zinc-100 border border-white/10 overflow-hidden shadow-lg"
+      aria-label="Tahapan proses sistem"
+      className="overflow-hidden rounded-3xl border border-white/10 bg-charcoal-deep text-zinc-100"
     >
       <div
-        className={`bg-charcoal border-b border-white/10 ${
-          compact ? "px-4 py-3.5" : "px-5 sm:px-6 py-4"
-        } flex flex-col ${
-          compact ? "gap-2.5" : "sm:flex-row sm:items-center justify-between gap-3"
+        className={`flex flex-col justify-between gap-3 border-b border-white/10 bg-charcoal sm:flex-row sm:items-center ${
+          compact ? "px-4 py-3.5" : "px-5 py-4 sm:px-6"
         }`}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-lime/15 border border-lime/25 flex items-center justify-center shrink-0">
-            <Terminal className="w-4 h-4 text-lime" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-bold text-white tracking-tight">
-                Live Agent Console
-              </h2>
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-bold tracking-tight text-white">
+              Tahapan Proses Otomatis
+            </h2>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide ${statusMeta.pillClass}`}
+            >
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide ${statusMeta.pillClass}`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
-                {statusMeta.label}
-              </span>
-            </div>
-            <p className="font-mono text-[10px] text-zinc-400 truncate">
-              LangGraph.js 7-Node · {threadId}
-            </p>
+                className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`}
+                aria-hidden="true"
+              />
+              {statusMeta.label}
+            </span>
           </div>
+          <p className="truncate font-mono text-[11px] text-zinc-400">
+            Kode sesi: {threadId}
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void loadHistoricalLogs()}
             disabled={connectionState === "streaming"}
-            className="inline-flex items-center gap-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 px-3 py-1.5 text-[11px] font-semibold text-zinc-200 transition disabled:opacity-40 cursor-pointer min-h-[34px]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 text-xs font-semibold text-zinc-200 transition-colors hover:bg-white/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Muat Log
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Muat Ulang
           </button>
           <button
             type="button"
             onClick={startStream}
             disabled={connectionState === "streaming"}
-            className="inline-flex items-center gap-1.5 rounded-full bg-lime hover:bg-lime-hover text-ink px-3.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50 cursor-pointer min-h-[34px]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-lime px-4 text-xs font-bold text-ink transition-colors hover:bg-lime-hover disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime"
           >
-            <Activity className="w-3.5 h-3.5" />
-            {connectionState === "streaming" ? "Streaming…" : "Putar Ulang"}
+            <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+            {connectionState === "streaming" ? "Menghitung..." : "Jalankan Ulang"}
           </button>
         </div>
       </div>
 
       <div
-        className={`${
-          compact ? "p-4 max-h-[430px]" : "p-5 sm:p-6 max-h-[520px]"
-        } space-y-2.5 overflow-y-auto`}
+        className={`space-y-3 overflow-y-auto ${
+          compact ? "max-h-[420px] p-4" : "max-h-[520px] p-5 sm:p-6"
+        }`}
       >
         {errorMsg && (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-200"
+            className="flex items-start gap-2.5 rounded-2xl border border-danger-dark/40 bg-danger-dark/10 px-4 py-3 text-xs text-danger-dark"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
-            <span>{errorMsg}</span>
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="space-y-0.5">
+              <p className="font-semibold">{errorMsg}</p>
+              <p className="opacity-90">
+                Cara memperbaiki: tekan tombol Jalankan Ulang atau Muat Ulang di
+                atas.
+              </p>
+            </div>
           </div>
         )}
 
         {events.length === 0 ? (
-          <div className="rounded-2xl bg-charcoal border border-white/5 px-5 py-8 text-center text-xs sm:text-sm text-zinc-400 font-mono">
-            {connectionState === "streaming"
-              ? "Menghubungkan ke SSE stream LangGraph…"
-              : "Belum ada jejak penalaran agen untuk batch ini."}
-          </div>
+          connectionState === "streaming" ? (
+            <div className="space-y-3" aria-live="polite">
+              <p className="text-xs text-zinc-300">
+                Sedang membaca laporan dan menghitung semua selisih...
+              </p>
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  className="h-16 rounded-2xl bg-charcoal motion-safe:animate-pulse"
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-3 rounded-2xl border border-white/10 bg-charcoal px-5 py-7 text-center">
+              <p className="text-sm text-zinc-300">
+                Belum ada catatan proses untuk sesi ini.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={startStream}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-lime px-4 text-xs font-bold text-ink transition-colors hover:bg-lime-hover"
+                >
+                  <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                  Mulai Proses
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void loadHistoricalLogs()}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-4 text-xs font-semibold text-zinc-200 transition-colors hover:bg-white/10"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Muat Catatan
+                </button>
+              </div>
+            </div>
+          )
         ) : (
-          <ol className="space-y-2.5">
+          <ol className="divide-y divide-white/10">
             {events.map((ev, idx) => {
               const Icon = getEventIcon(ev.type);
               const isOpen = Boolean(expanded[idx]);
@@ -454,80 +464,83 @@ export function LiveAgentConsole({
                 ev.payload !== undefined && Object.keys(ev.payload).length > 0;
 
               return (
-                <li
+                <m.li
                   key={`${ev.timestamp}-${idx}`}
-                  className={`rounded-2xl border px-4 py-3 transition ${
-                    ev.type === "hitl_interrupt"
-                      ? "bg-lime/5 border-lime/30"
-                      : ev.type === "error"
-                        ? "bg-red-500/5 border-red-500/30"
-                        : "bg-charcoal border-white/10"
-                  }`}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+                  className="py-3.5"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                    <div className="flex items-start gap-2.5 min-w-0">
+                  <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
+                    <div className="flex min-w-0 items-start gap-2.5">
                       <Icon
-                        className={`w-4 h-4 shrink-0 mt-0.5 ${
-                          ev.type === "hitl_interrupt"
-                            ? "text-lime"
-                            : ev.type === "verifier_check"
-                              ? "text-emerald-400"
-                              : ev.type === "error"
-                                ? "text-red-400"
-                                : ev.type === "tool_call"
-                                  ? "text-sky-300"
-                                  : "text-zinc-300"
+                        aria-hidden="true"
+                        className={`mt-0.5 h-4 w-4 shrink-0 ${
+                          ev.type === "error"
+                            ? "text-danger-dark"
+                            : ev.type === "hitl_interrupt" ||
+                                ev.type === "verifier_check"
+                              ? "text-lime"
+                              : "text-zinc-300"
                         }`}
                       />
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs sm:text-sm font-bold text-white">
+                          <span className="text-xs font-bold text-white sm:text-sm">
                             {ev.title ?? ev.node ?? ev.type}
                           </span>
                           {ev.badges?.map((badge) => (
                             <span
                               key={badge.label}
-                              className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${BADGE_CLASSES[badge.tone]}`}
+                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${BADGE_CLASSES[badge.tone]}`}
                             >
                               {badge.label}
                             </span>
                           ))}
                         </div>
-                        <p className="text-xs text-zinc-300 leading-relaxed">
+                        <p className="text-xs leading-relaxed text-zinc-300">
                           {ev.message}
                         </p>
                       </div>
                     </div>
 
-                    <span className="font-mono text-[10px] text-zinc-500 tabular-nums shrink-0 pl-6 sm:pl-0">
+                    <span className="shrink-0 pl-6 font-mono text-[10px] text-zinc-400 tabular-nums sm:pl-0">
                       {formatTime(ev.timestamp)}
                     </span>
                   </div>
 
                   {hasPayload && (
-                    <div className="mt-2.5 pl-6">
+                    <div className="mt-1.5 pl-6">
                       <button
                         type="button"
                         aria-expanded={isOpen}
                         onClick={() => toggleExpand(idx)}
-                        className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-lime/90 hover:text-lime cursor-pointer"
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-lg px-1.5 font-mono text-[11px] font-semibold text-lime transition-colors hover:text-lime-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime"
                       >
                         {isOpen ? (
-                          <ChevronDown className="w-3.5 h-3.5" />
+                          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                         ) : (
-                          <ChevronRight className="w-3.5 h-3.5" />
+                          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                         )}
-                        {isOpen ? "Sembunyikan JSON" : "Lihat Tool Payload JSON"}
+                        {isOpen ? "Sembunyikan data teknis" : "Lihat data teknis"}
                       </button>
 
-                      {isOpen && (
-                        <pre className="mt-2 overflow-x-auto rounded-xl bg-black/45 border border-white/10 p-3 font-mono text-[11px] leading-relaxed text-zinc-200">
-                          {JSON.stringify(ev.payload, null, 2)}
-                        </pre>
-                      )}
+                      <AnimatePresence initial={false}>
+                        {isOpen && (
+                          <m.pre
+                            initial={{ opacity: 0, y: -4 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -4 }}
+                            transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
+                            className="mt-1.5 overflow-x-auto rounded-xl border border-white/10 bg-black/45 p-3 font-mono text-[11px] leading-relaxed text-zinc-200"
+                          >
+                            {JSON.stringify(ev.payload, null, 2)}
+                          </m.pre>
+                        )}
+                      </AnimatePresence>
                     </div>
                   )}
-                </li>
+                </m.li>
               );
             })}
           </ol>

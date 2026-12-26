@@ -255,6 +255,36 @@ export const DemoUploadRequestSchema = z.object({
 });
 export type DemoUploadRequest = z.infer<typeof DemoUploadRequestSchema>;
 
+export const CustomDemoRowInputSchema = z.object({
+  marketplace: TransactionMarketplaceSchema,
+  order_id: z.string().trim().min(1).max(128),
+  sku_code: z.string().trim().min(1).max(64),
+  tx_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  quantity: z.number().int().min(1).default(1),
+  gross_amount_idr: z.number().int().min(0),
+  cogs_idr: z.number().int().min(0).nullable().optional(),
+  admin_fee_idr: z.number().int().min(0),
+  shipping_charged_idr: z.number().int().min(0),
+  is_cod_return: z.boolean().default(false),
+  tracking_number: z.string().trim().max(128).nullable().optional(),
+  courier: z.string().trim().max(64).nullable().optional(),
+  origin_city: z.string().trim().max(128).nullable().optional(),
+  destination_city: z.string().trim().max(128).nullable().optional(),
+  billed_weight_gram: z.number().int().min(0).nullable().optional(),
+  evidence_image_url: z.string().max(400_000).nullable().optional(),
+  actual_weight_gram: z.number().int().positive().nullable().optional(),
+});
+export type CustomDemoRowInput = z.infer<typeof CustomDemoRowInputSchema>;
+
+export const CustomDemoUploadRequestSchema = z.object({
+  use_demo: z.literal(true),
+  preset: z.literal("custom_demo"),
+  header_mode: z.enum(["canonical", "schema_drift"]).default("canonical"),
+  store_context: StoreContextPatchSchema.optional(),
+  rows: z.array(CustomDemoRowInputSchema).min(1).max(200),
+});
+export type CustomDemoUploadRequest = z.infer<typeof CustomDemoUploadRequestSchema>;
+
 export const UploadResponseSchema = z.object({
   batch_id: z.string().uuid(),
   thread_id: z.string().min(1),

@@ -221,7 +221,7 @@ export function HeroCtaGroup({ tone = "light" }: HeroCtaGroupProps) {
           className={`inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full border px-6 py-3 text-sm font-semibold transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 sm:text-base ${secondaryClasses}`}
         >
           <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>Unggah File Toko Saya</span>
+          <span>Atur Data Uji / Unggah File</span>
         </Link>
       </div>
 

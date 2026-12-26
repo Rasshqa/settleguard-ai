@@ -39,8 +39,9 @@ export default function WorkspaceEntryPage() {
               Cek laporan penjualan toko Anda
             </h1>
             <p className="text-sm leading-relaxed text-muted sm:text-base">
-              Pilih data contoh untuk mencoba langsung, atau unggah file CSV
-              maupun Excel dari Shopee dan TikTok Shop Anda sendiri.
+              Atur sendiri skenario, nominal potongan, berat timbangan, dan omzet
+              pajak untuk menguji setiap fitur dengan akurat, atau unggah file
+              CSV maupun Excel dari Shopee dan TikTok Shop Anda sendiri.
             </p>
           </div>
 

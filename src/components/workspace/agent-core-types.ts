@@ -87,6 +87,12 @@ export const AGENT_CORE_GEOMETRY = {
   secondaryRingTube: 0.014,
   secondaryRingRadialSegments: 6,
   secondaryRingTubularSegments: 36, // 6 * 36 * 2 = 432 triangles
+  scannerRingRadius: 1.52,
+  scannerRingTube: 0.016,
+  scannerRingRadialSegments: 6,
+  scannerRingTubularSegments: 28, // 6 * 28 * 2 = 336 triangles
+  satelliteCount: 3,
+  satelliteRadius: 0.095, // octahedron detail 0 = 8 tris each -> 24 triangles
 } as const;
 
 export function getAgentCoreTotalTriangles(): number {
@@ -100,7 +106,19 @@ export function getAgentCoreTotalTriangles(): number {
     AGENT_CORE_GEOMETRY.secondaryRingRadialSegments *
     AGENT_CORE_GEOMETRY.secondaryRingTubularSegments *
     2;
-  return innerTris + outerTris + ring1Tris + ring2Tris;
+  const scannerTris =
+    AGENT_CORE_GEOMETRY.scannerRingRadialSegments *
+    AGENT_CORE_GEOMETRY.scannerRingTubularSegments *
+    2;
+  const satelliteTris = AGENT_CORE_GEOMETRY.satelliteCount * 8;
+  return (
+    innerTris +
+    outerTris +
+    ring1Tris +
+    ring2Tris +
+    scannerTris +
+    satelliteTris
+  );
 }
 
 export function mapBatchStatusToAgentCoreState(

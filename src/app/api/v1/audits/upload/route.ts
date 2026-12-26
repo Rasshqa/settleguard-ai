@@ -13,6 +13,7 @@ import {
   STANDARD_EVIDENCE_REFS,
 } from "@/lib/demo/bundles";
 import {
+  CustomDemoUploadRequestSchema,
   DemoUploadRequestSchema,
   StoreContextPatchSchema,
   StoreContextSchema,
@@ -41,6 +42,26 @@ export const maxDuration = 60;
 const ImageTrackingNumbersSchema = z
   .array(z.string().trim().max(128).nullable())
   .max(MAX_EVIDENCE_IMAGES);
+
+const ALLOWED_DEMO_EVIDENCE_PATHS = new Set([
+  "/demo/evidence-1.png",
+  "/demo/evidence-2.png",
+  "/demo/evidence-3.png",
+]);
+
+function isAllowedDemoEvidenceUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (ALLOWED_DEMO_EVIDENCE_PATHS.has(trimmed)) return true;
+  return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed);
+}
+
+function getDemoEvidenceMimeType(
+  url: string
+): "image/png" | "image/jpeg" | "image/webp" {
+  if (url.startsWith("data:image/jpeg;base64,")) return "image/jpeg";
+  if (url.startsWith("data:image/webp;base64,")) return "image/webp";
+  return "image/png";
+}
 
 function parseOptionalJsonTrackingNumbers(
   raw: FormDataEntryValue | null
@@ -192,56 +213,246 @@ export async function POST(request: Request) {
         throw new UploadValidationError("Body JSON tidak valid.", 400);
       }
 
-      const parsed = DemoUploadRequestSchema.safeParse(body);
-      if (!parsed.success) {
-        throw new UploadValidationError(
-          "Payload JSON harus menyertakan { use_demo: true, preset: 'standard' | 'schema_drift' }.",
-          400
-        );
-      }
+      const isCustomDemo =
+        typeof body === "object" &&
+        body !== null &&
+        (body as Record<string, unknown>).preset === "custom_demo";
 
-      storeContext = mergeStoreContext(parsed.data.store_context);
-      presetType = parsed.data.preset;
+      if (isCustomDemo) {
+        const parsedCustom = CustomDemoUploadRequestSchema.safeParse(body);
+        if (!parsedCustom.success) {
+          const issue = parsedCustom.error.issues[0];
+          const pathLabel = issue?.path?.length ? `${issue.path.join(".")}: ` : "";
+          throw new UploadValidationError(
+            `Data simulasi kustom tidak valid: ${pathLabel}${issue?.message ?? "periksa kembali isian pesanan."}`,
+            400
+          );
+        }
 
-      if (presetType === "standard") {
-        fileName = "demo-standard.csv";
-        marketplace = "mixed";
-        normalizedTxs = STANDARD_DEMO_TRANSACTIONS;
-        totalOrders = normalizedTxs.length;
-        grossRevenueIdr = normalizedTxs.reduce(
-          (sum, tx) => sum + tx.gross_amount_idr,
-          0
-        );
-        evidenceImagesCount = STANDARD_EVIDENCE_REFS.length;
-        canonicalReady = true;
-        storedContext = {
-          ...storeContext,
-          _ingest: {
-            headers: [...CANONICAL_HEADERS],
-            raw_rows: normalizedTxs.map((tx) => ({ ...tx })),
-            evidence_images: STANDARD_EVIDENCE_REFS,
-            canonical_ready: true,
-          },
+        const customPayload = parsedCustom.data;
+        const mergedCtx = mergeStoreContext(customPayload.store_context);
+        storeContext = {
+          ...mergedCtx,
+          store_name:
+            mergedCtx.store_name.trim() || DEFAULT_STORE_CONTEXT.store_name,
+          owner_name:
+            mergedCtx.owner_name.trim() || DEFAULT_STORE_CONTEXT.owner_name,
+          fictional_npwp:
+            mergedCtx.fictional_npwp.trim() ||
+            DEFAULT_STORE_CONTEXT.fictional_npwp,
         };
+
+        const resolveEvidenceTracking = (row: {
+          order_id: string;
+          tracking_number?: string | null;
+        }): string => {
+          const existing = row.tracking_number?.trim();
+          if (existing) return existing;
+          const clean = row.order_id
+            .trim()
+            .replace(/[^A-Za-z0-9-]/g, "")
+            .slice(0, 24)
+            .toUpperCase();
+          return `SG-RESI-${clean || "DEMO"}`;
+        };
+
+        const rowsWithEvidence = customPayload.rows.filter(
+          (row) =>
+            typeof row.evidence_image_url === "string" &&
+            row.evidence_image_url.trim().length > 0
+        );
+        if (rowsWithEvidence.length > MAX_EVIDENCE_IMAGES) {
+          throw new UploadValidationError(
+            `Maksimal ${MAX_EVIDENCE_IMAGES} foto bukti timbangan diperbolehkan per pengecekan.`,
+            400
+          );
+        }
+
+        const evidenceImages: EvidenceImageRef[] = [];
+        for (let idx = 0; idx < rowsWithEvidence.length; idx += 1) {
+          const row = rowsWithEvidence[idx];
+          const url = (row.evidence_image_url ?? "").trim();
+          if (!isAllowedDemoEvidenceUrl(url)) {
+            throw new UploadValidationError(
+              "URL foto bukti timbangan tidak valid. Gunakan gambar bukti bawaan atau gambar PNG/JPEG/WebP yang dibuat dari aplikasi.",
+              400
+            );
+          }
+          const resolvedTracking = resolveEvidenceTracking(row);
+          const mimeType = getDemoEvidenceMimeType(url);
+          const ext = mimeType === "image/jpeg" ? "jpg" : mimeType === "image/webp" ? "webp" : "png";
+          const fileLabel = url.startsWith("/demo/")
+            ? url.split("/").pop() || `evidence-${idx + 1}.png`
+            : `custom-evidence-${idx + 1}.${ext}`;
+          evidenceImages.push({
+            tracking_number: resolvedTracking,
+            file_name: fileLabel,
+            mime_type: mimeType,
+            url,
+            ...(typeof row.actual_weight_gram === "number" && row.actual_weight_gram > 0
+              ? { actual_weight_gram: Math.trunc(row.actual_weight_gram) }
+              : {}),
+            confidence: 0.97,
+          });
+        }
+
+        const mappedTxs: SettlementTransactionInput[] = customPayload.rows.map((r) => {
+          const gross = Math.max(0, Math.trunc(r.gross_amount_idr));
+          const adminFee = Math.max(0, Math.trunc(r.admin_fee_idr));
+          const shippingCharged = Math.max(0, Math.trunc(r.shipping_charged_idr));
+          const hasCogs = typeof r.cogs_idr === "number" && r.cogs_idr > 0;
+          const cogsIdr = hasCogs
+            ? Math.trunc(r.cogs_idr as number)
+            : Math.floor((gross * storeContext.default_cogs_bps) / 10000);
+          const evidenceUrl = r.evidence_image_url?.trim() || null;
+          const resolvedTracking = evidenceUrl
+            ? resolveEvidenceTracking(r)
+            : r.tracking_number?.trim() || null;
+
+          return {
+            marketplace: r.marketplace,
+            order_id: r.order_id.trim(),
+            sku_code: r.sku_code.trim(),
+            tx_date: r.tx_date,
+            quantity: Math.max(1, Math.trunc(r.quantity)),
+            gross_amount_idr: gross,
+            cogs_idr: cogsIdr,
+            cogs_estimated: !hasCogs,
+            admin_fee_idr: adminFee,
+            shipping_charged_idr: shippingCharged,
+            net_payout_idr: gross - adminFee - shippingCharged,
+            is_cod_return: Boolean(r.is_cod_return),
+            tracking_number: resolvedTracking,
+            courier: r.courier?.trim() || null,
+            origin_city: r.origin_city?.trim() || null,
+            destination_city: r.destination_city?.trim() || null,
+            billed_weight_gram:
+              typeof r.billed_weight_gram === "number"
+                ? Math.max(0, Math.trunc(r.billed_weight_gram))
+                : null,
+            evidence_image_url: evidenceUrl,
+          };
+        });
+
+        marketplace = inferBatchMarketplace(mappedTxs.map((tx) => tx.marketplace));
+        totalOrders = mappedTxs.length;
+        grossRevenueIdr = mappedTxs.reduce((sum, tx) => sum + tx.gross_amount_idr, 0);
+        evidenceImagesCount = evidenceImages.length;
+
+        if (customPayload.header_mode === "schema_drift") {
+          presetType = "schema_drift";
+          fileName = "simulasi-kolom-berbeda.csv";
+          normalizedTxs = [];
+          canonicalReady = false;
+          const driftedRows: Array<Record<string, unknown>> = customPayload.rows.map(
+            (r) => {
+              const gross = Math.max(0, Math.trunc(r.gross_amount_idr));
+              const adminFee = Math.max(0, Math.trunc(r.admin_fee_idr));
+              const shippingCharged = Math.max(0, Math.trunc(r.shipping_charged_idr));
+              const hasCogs = typeof r.cogs_idr === "number" && r.cogs_idr > 0;
+              const evidenceUrl = r.evidence_image_url?.trim() || null;
+              const resolvedTracking = evidenceUrl
+                ? resolveEvidenceTracking(r)
+                : r.tracking_number?.trim() ?? "";
+              return {
+                Platform: r.marketplace,
+                "ID Orderan": r.order_id.trim(),
+                "Kode Produk": r.sku_code.trim(),
+                "Tanggal Transaksi": r.tx_date,
+                Jumlah: Math.max(1, Math.trunc(r.quantity)),
+                "Omzet Bruto": gross,
+                "Harga Pokok": hasCogs ? Math.trunc(r.cogs_idr as number) : "",
+                "Biaya Layanan Platform": adminFee,
+                "Potongan Ekspedisi": shippingCharged,
+                "Dana Cair Bersih": gross - adminFee - shippingCharged,
+                "Status Retur COD": r.is_cod_return ? "ya" : "tidak",
+                "No Resi": resolvedTracking,
+                Kurir: r.courier?.trim() ?? "",
+                "Kota Asal": r.origin_city?.trim() ?? "",
+                "Kota Tujuan": r.destination_city?.trim() ?? "",
+                "Berat Ditagih (gr)":
+                  typeof r.billed_weight_gram === "number"
+                    ? Math.max(0, Math.trunc(r.billed_weight_gram))
+                    : "",
+              };
+            }
+          );
+          storedContext = {
+            ...storeContext,
+            _ingest: {
+              headers: [...SCHEMA_DRIFT_HEADERS],
+              raw_rows: driftedRows,
+              evidence_images: evidenceImages,
+              canonical_ready: false,
+            },
+          };
+        } else {
+          presetType = "custom";
+          fileName = "simulasi-kustom.csv";
+          normalizedTxs = mappedTxs;
+          canonicalReady = true;
+          storedContext = {
+            ...storeContext,
+            _ingest: {
+              headers: [...CANONICAL_HEADERS],
+              raw_rows: normalizedTxs.map((tx) => ({ ...tx })),
+              evidence_images: evidenceImages,
+              canonical_ready: true,
+            },
+          };
+        }
       } else {
-        fileName = "demo-schema-drift.csv";
-        marketplace = "mixed";
-        totalOrders = SCHEMA_DRIFT_DEMO_ROWS.length;
-        grossRevenueIdr = SCHEMA_DRIFT_DEMO_ROWS.reduce((sum, row) => {
-          const val = Number(row["Omzet Bruto"] ?? 0);
-          return sum + (Number.isFinite(val) ? Math.trunc(val) : 0);
-        }, 0);
-        evidenceImagesCount = 0;
-        canonicalReady = false;
-        storedContext = {
-          ...storeContext,
-          _ingest: {
-            headers: [...SCHEMA_DRIFT_HEADERS],
-            raw_rows: SCHEMA_DRIFT_DEMO_ROWS,
-            evidence_images: [],
-            canonical_ready: false,
-          },
-        };
+        const parsed = DemoUploadRequestSchema.safeParse(body);
+        if (!parsed.success) {
+          throw new UploadValidationError(
+            "Payload JSON tidak valid. Gunakan preset data contoh atau daftar pesanan simulasi yang lengkap.",
+            400
+          );
+        }
+
+        storeContext = mergeStoreContext(parsed.data.store_context);
+        presetType = parsed.data.preset;
+
+        if (presetType === "standard") {
+          fileName = "demo-standard.csv";
+          marketplace = "mixed";
+          normalizedTxs = STANDARD_DEMO_TRANSACTIONS;
+          totalOrders = normalizedTxs.length;
+          grossRevenueIdr = normalizedTxs.reduce(
+            (sum, tx) => sum + tx.gross_amount_idr,
+            0
+          );
+          evidenceImagesCount = STANDARD_EVIDENCE_REFS.length;
+          canonicalReady = true;
+          storedContext = {
+            ...storeContext,
+            _ingest: {
+              headers: [...CANONICAL_HEADERS],
+              raw_rows: normalizedTxs.map((tx) => ({ ...tx })),
+              evidence_images: STANDARD_EVIDENCE_REFS,
+              canonical_ready: true,
+            },
+          };
+        } else {
+          fileName = "demo-schema-drift.csv";
+          marketplace = "mixed";
+          totalOrders = SCHEMA_DRIFT_DEMO_ROWS.length;
+          grossRevenueIdr = SCHEMA_DRIFT_DEMO_ROWS.reduce((sum, row) => {
+            const val = Number(row["Omzet Bruto"] ?? 0);
+            return sum + (Number.isFinite(val) ? Math.trunc(val) : 0);
+          }, 0);
+          evidenceImagesCount = 0;
+          canonicalReady = false;
+          storedContext = {
+            ...storeContext,
+            _ingest: {
+              headers: [...SCHEMA_DRIFT_HEADERS],
+              raw_rows: SCHEMA_DRIFT_DEMO_ROWS,
+              evidence_images: [],
+              canonical_ready: false,
+            },
+          };
+        }
       }
     } else if (contentType.includes("multipart/form-data")) {
       const formData = await request.formData();

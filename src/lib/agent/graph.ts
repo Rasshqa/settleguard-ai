@@ -345,16 +345,35 @@ async function deterministicAuditNode(
   const shippingSources: Record<string, "biteship_live" | "local_fallback"> = {};
   const visionSources: Record<string, string> = {};
 
+  const rawEvidenceByUrl = new Map<string, EvidenceImageRef>();
+  const rawEvidenceByTracking = new Map<string, EvidenceImageRef>();
+  for (const img of rawEvidenceImages) {
+    if (img.url) {
+      rawEvidenceByUrl.set(img.url, img);
+    }
+    if (img.tracking_number?.trim()) {
+      rawEvidenceByTracking.set(img.tracking_number.trim().toUpperCase(), img);
+    }
+  }
+
   const shippingComparisons: ShippingComparisonInput[] = await Promise.all(
     evidenceTxs.map(async (tx) => {
       const imageUrl = tx.evidence_image_url as string;
       const synthetic = SYNTHETIC_EVIDENCE_META[imageUrl];
+      const rawRef =
+        (tx.tracking_number
+          ? rawEvidenceByTracking.get(tx.tracking_number.trim().toUpperCase())
+          : undefined) ?? rawEvidenceByUrl.get(imageUrl);
       const evidence =
         preExtractedEvidence.get(imageUrl) ??
         (await extractWeighingEvidence(imageUrl, {
-          tracking_number: tx.tracking_number ?? synthetic?.tracking_number,
-          actual_weight_gram: synthetic?.actual_weight_gram,
-          confidence: synthetic?.confidence,
+          tracking_number:
+            rawRef?.tracking_number ??
+            tx.tracking_number ??
+            synthetic?.tracking_number,
+          actual_weight_gram:
+            rawRef?.actual_weight_gram ?? synthetic?.actual_weight_gram,
+          confidence: rawRef?.confidence ?? synthetic?.confidence,
         }));
 
       const origin = tx.origin_city ?? synthetic?.origin_city ?? "Bogor";

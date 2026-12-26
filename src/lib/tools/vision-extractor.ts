@@ -58,15 +58,6 @@ function buildFallbackResult(
   fallbackMeta?: WeighingEvidenceFallbackMeta
 ): WeighingEvidenceResult {
   const synthetic = SYNTHETIC_EVIDENCE_META[imageUrl];
-  if (synthetic) {
-    return {
-      weight_gram: synthetic.actual_weight_gram,
-      tracking_number: synthetic.tracking_number,
-      confidence: synthetic.confidence,
-      source: "synthetic_fallback",
-      fallback_used: true,
-    };
-  }
 
   if (
     fallbackMeta &&
@@ -75,11 +66,22 @@ function buildFallbackResult(
   ) {
     return {
       weight_gram: Math.trunc(fallbackMeta.actual_weight_gram),
-      tracking_number: (fallbackMeta.tracking_number ?? "").trim(),
+      tracking_number:
+        (fallbackMeta.tracking_number ?? synthetic?.tracking_number ?? "").trim(),
       confidence:
         typeof fallbackMeta.confidence === "number"
           ? Math.max(0, Math.min(1, fallbackMeta.confidence))
-          : 0.75,
+          : synthetic?.confidence ?? 0.95,
+      source: "synthetic_fallback",
+      fallback_used: true,
+    };
+  }
+
+  if (synthetic) {
+    return {
+      weight_gram: synthetic.actual_weight_gram,
+      tracking_number: synthetic.tracking_number,
+      confidence: synthetic.confidence,
       source: "synthetic_fallback",
       fallback_used: true,
     };

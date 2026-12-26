@@ -6,17 +6,16 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, m } from "framer-motion";
 import {
   AlertCircle,
-  ArrowRight,
   FileSpreadsheet,
-  GitBranch,
   ImagePlus,
   Loader2,
-  Play,
   Settings2,
+  SlidersHorizontal,
   Upload,
   X,
 } from "lucide-react";
 import { EASE_OUT_EXPO } from "@/components/landing/LandingMotionProvider";
+import CustomDemoBuilder from "@/components/workspace/CustomDemoBuilder";
 import {
   DEFAULT_STORE_CONTEXT,
   formatRupiah,
@@ -129,6 +128,7 @@ function formatBytes(bytes: number): string {
 
 export default function UploadWorkspaceForm() {
   const router = useRouter();
+  const [mode, setMode] = useState<"builder" | "upload">("builder");
   const [submitting, setSubmitting] = useState<string | null>(null);
   const [error, setError] = useState<ActionableError | null>(null);
 
@@ -340,163 +340,136 @@ export default function UploadWorkspaceForm() {
     images.reduce((sum, img) => sum + img.compressedBytes, 0);
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       <div
-        aria-label="Tahapan memulai pengecekan"
-        className="grid gap-3 border-y border-border-soft py-4 text-xs sm:grid-cols-3 sm:text-sm"
+        role="tablist"
+        aria-label="Pilih cara memulai pengecekan"
+        className="inline-flex w-full flex-col gap-1.5 rounded-2xl border border-border-soft bg-white p-1.5 sm:w-auto sm:flex-row"
       >
-        <div className="flex items-center gap-2.5 font-semibold text-ink">
-          <span
-            className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold ${
-              completedSteps >= 1 ? "bg-lime text-ink" : "bg-charcoal text-lime"
-            }`}
-          >
-            1
-          </span>
-          <span>Pilih data contoh atau file toko</span>
-        </div>
-        <div className="flex items-center gap-2.5 font-medium text-charcoal">
-          <span
-            className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold ${
-              completedSteps >= 2
-                ? "bg-lime text-ink"
-                : "bg-cream-soft text-charcoal"
-            }`}
-          >
-            2
-          </span>
-          <span>Sesuaikan profil toko (opsional)</span>
-        </div>
-        <div className="flex items-center gap-2.5 font-medium text-muted">
-          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-cream-soft font-mono text-xs font-bold text-muted">
-            3
-          </span>
-          <span>Sistem hitung selisih &amp; pajak otomatis</span>
-        </div>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "builder"}
+          onClick={() => {
+            setError(null);
+            setMode("builder");
+          }}
+          className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal ${
+            mode === "builder"
+              ? "bg-charcoal text-lime"
+              : "text-charcoal hover:bg-cream-soft"
+          }`}
+        >
+          <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Atur &amp; Uji Data Simulasi</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "upload"}
+          onClick={() => {
+            setError(null);
+            setMode("upload");
+          }}
+          className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal ${
+            mode === "upload"
+              ? "bg-charcoal text-lime"
+              : "text-charcoal hover:bg-cream-soft"
+          }`}
+        >
+          <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Unggah File Toko Sendiri</span>
+        </button>
       </div>
 
-      {error && (
-        <m.div
-          role="alert"
-          initial={{ opacity: 0, y: -6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
-          className="flex items-start gap-3 rounded-2xl border border-danger/30 bg-danger-soft px-5 py-4 text-sm text-danger"
-        >
-          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <div className="space-y-1">
-            <p className="font-bold">{error.message}</p>
-            <p className="text-xs leading-relaxed">
-              Cara memperbaiki: {error.fix}
-            </p>
-          </div>
-        </m.div>
-      )}
-
-      <section aria-labelledby="demo-presets-heading" className="space-y-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="demo-presets-heading" className="text-lg font-bold text-ink">
-            Mulai cepat dengan data contoh
-          </h2>
-          <span className="text-xs text-muted">
-            100% data simulasi, tanpa data pribadi asli
-          </span>
+      {mode === "builder" ? (
+        <div role="tabpanel" aria-label="Atur dan uji data simulasi">
+          <CustomDemoBuilder
+            onLaunchStandard25={() => void launchDemo("standard")}
+            standardLaunching={submitting === "standard"}
+          />
+          {error && (
+            <m.div
+              role="alert"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
+              className="mt-4 flex items-start gap-3 rounded-2xl border border-danger/30 bg-danger-soft px-5 py-4 text-sm text-danger"
+            >
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="font-bold">{error.message}</p>
+                <p className="text-xs leading-relaxed">
+                  Cara memperbaiki: {error.fix}
+                </p>
+              </div>
+            </m.div>
+          )}
         </div>
-
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          <div className="flex flex-col justify-between rounded-3xl bg-charcoal p-6 text-white sm:p-7">
-            <div className="space-y-3">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-lime">
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                25 pesanan · contoh lengkap
+      ) : (
+        <div role="tabpanel" aria-label="Unggah file toko sendiri" className="space-y-8">
+          <div
+            aria-label="Tahapan memulai pengecekan"
+            className="grid gap-3 border-y border-border-soft py-4 text-xs sm:grid-cols-3 sm:text-sm"
+          >
+            <div className="flex items-center gap-2.5 font-semibold text-ink">
+              <span
+                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold ${
+                  completedSteps >= 1 ? "bg-lime text-ink" : "bg-charcoal text-lime"
+                }`}
+              >
+                1
               </span>
-              <h3 className="text-2xl font-extrabold tracking-tight">
-                Data Toko Contoh
-              </h3>
-              <p className="text-sm leading-relaxed text-zinc-300">
-                Contoh toko{" "}
-                <strong className="text-white">Kopi Nusantara Sintetis</strong>{" "}
-                dengan potongan admin berlebih, ongkir retur COD, 3 foto resi,
-                margin produk tipis, dan omzet mendekati batas pajak Rp500 juta.
+              <span>Pilih file laporan toko</span>
+            </div>
+            <div className="flex items-center gap-2.5 font-medium text-charcoal">
+              <span
+                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold ${
+                  completedSteps >= 2
+                    ? "bg-lime text-ink"
+                    : "bg-cream-soft text-charcoal"
+                }`}
+              >
+                2
+              </span>
+              <span>Sesuaikan profil toko (opsional)</span>
+            </div>
+            <div className="flex items-center gap-2.5 font-medium text-muted">
+              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-cream-soft font-mono text-xs font-bold text-muted">
+                3
+              </span>
+              <span>Sistem hitung selisih &amp; pajak otomatis</span>
+            </div>
+          </div>
+
+          {error && (
+            <m.div
+              role="alert"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
+              className="flex items-start gap-3 rounded-2xl border border-danger/30 bg-danger-soft px-5 py-4 text-sm text-danger"
+            >
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="font-bold">{error.message}</p>
+                <p className="text-xs leading-relaxed">
+                  Cara memperbaiki: {error.fix}
+                </p>
+              </div>
+            </m.div>
+          )}
+
+          <form onSubmit={handleCustomUpload} className="space-y-8">
+            <div className="space-y-1">
+              <h2 className="text-xl font-extrabold text-ink">
+                Unggah laporan toko Anda sendiri
+              </h2>
+              <p className="text-sm text-muted">
+                Maksimal 200 pesanan, ukuran file laporan maksimal 2 MB, dan hingga
+                3 foto resi atau timbangan (opsional).
               </p>
             </div>
-            <button
-              type="button"
-              disabled={submitting !== null}
-              onClick={() => launchDemo("standard")}
-              className="mt-6 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-lime px-5 py-3 text-sm font-bold text-ink transition-all duration-150 hover:bg-lime-hover active:scale-[0.98] disabled:opacity-60"
-            >
-              {submitting === "standard" ? (
-                <>
-                  <Loader2
-                    className="h-4 w-4 motion-safe:animate-spin"
-                    aria-hidden="true"
-                  />
-                  Menyiapkan hasil...
-                </>
-              ) : (
-                <>
-                  <span>Coba Data Toko Contoh</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </>
-              )}
-            </button>
-          </div>
-
-          <div className="flex flex-col justify-between rounded-3xl border border-border-soft bg-white p-6 sm:p-7">
-            <div className="space-y-3">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-charcoal">
-                <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
-                12 pesanan · kolom berbeda
-              </span>
-              <h3 className="text-2xl font-extrabold tracking-tight text-ink">
-                Coba Format Kolom Berbeda
-              </h3>
-              <p className="text-sm leading-relaxed text-muted">
-                Contoh laporan dengan nama kolom yang berbeda dari standar (mis.{" "}
-                <span className="font-mono text-xs text-ink">ID Orderan</span>,{" "}
-                <span className="font-mono text-xs text-ink">Omzet Bruto</span>)
-                untuk melihat cara sistem mengenalinya otomatis.
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={submitting !== null}
-              onClick={() => launchDemo("schema_drift")}
-              className="mt-6 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-charcoal px-5 py-3 text-sm font-semibold text-white transition-all duration-150 hover:bg-charcoal-deep active:scale-[0.98] disabled:opacity-60"
-            >
-              {submitting === "schema_drift" ? (
-                <>
-                  <Loader2
-                    className="h-4 w-4 motion-safe:animate-spin"
-                    aria-hidden="true"
-                  />
-                  Menyiapkan hasil...
-                </>
-              ) : (
-                <>
-                  <span>Coba Format Kolom Berbeda</span>
-                  <GitBranch className="h-4 w-4" aria-hidden="true" />
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <form
-        onSubmit={handleCustomUpload}
-        className="space-y-8 border-t border-border-soft pt-8"
-      >
-        <div className="space-y-1">
-          <h2 className="text-xl font-extrabold text-ink">
-            Atau unggah laporan toko Anda sendiri
-          </h2>
-          <p className="text-sm text-muted">
-            Maksimal 200 pesanan, ukuran file laporan maksimal 2 MB, dan hingga
-            3 foto resi atau timbangan (opsional).
-          </p>
-        </div>
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <div className="relative">
@@ -795,6 +768,8 @@ export default function UploadWorkspaceForm() {
           </p>
         </div>
       </form>
+        </div>
+      )}
     </div>
   );
 }

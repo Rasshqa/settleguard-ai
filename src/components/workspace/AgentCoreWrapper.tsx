@@ -84,6 +84,7 @@ export function AgentCoreWrapper({
   const [mounted, setMounted] = useState(false);
   const [manual2DLite, setManual2DLite] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [pulseTrigger, setPulseTrigger] = useState(0);
   const [supported3D, setSupported3D] = useState(true);
   const [runtimeFallback, setRuntimeFallback] = useState(false);
 
@@ -176,8 +177,13 @@ export function AgentCoreWrapper({
       </div>
 
       <div
-        className="relative flex h-36 w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-charcoal-deep"
+        className={`relative flex h-36 w-full items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-charcoal-deep ${!paused && !use2D ? "cursor-pointer" : ""}`}
         aria-hidden="true"
+        onClick={() => {
+          if (!paused && !use2D) {
+            setPulseTrigger((prev) => prev + 1);
+          }
+        }}
       >
         <AnimatePresence mode="wait" initial={false}>
           {use2D ? (
@@ -207,6 +213,7 @@ export function AgentCoreWrapper({
                 <DynamicAgentCore3D
                   state={state}
                   paused={paused}
+                  pulseTrigger={pulseTrigger}
                   onContextLost={handleFallback}
                 />
               </CanvasErrorBoundary>

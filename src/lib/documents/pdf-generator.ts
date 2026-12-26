@@ -35,20 +35,16 @@ export interface GenerateTaxDeclarationPdfInput {
   approval: HitlApproval;
 }
 
-// Brand colors (Charcoal, Lime, Cream, Muted)
+// Strict brand palette (Charcoal, Lime, Cream, Muted, Danger Red)
 const COLOR_CHARCOAL = rgb(0x23 / 255, 0x23 / 255, 0x23 / 255);
 const COLOR_LIME = rgb(0xe2 / 255, 0xfa / 255, 0x84 / 255);
-const COLOR_INK = rgb(0x18 / 255, 0x18 / 255, 0x1b / 255);
-const COLOR_MUTED = rgb(0x6b / 255, 0x72 / 255, 0x80 / 255);
+const COLOR_INK = rgb(0x1a / 255, 0x1a / 255, 0x1a / 255);
+const COLOR_MUTED = rgb(0x59 / 255, 0x58 / 255, 0x52 / 255);
 const COLOR_CREAM = rgb(0xf7 / 255, 0xf5 / 255, 0xee / 255);
-const COLOR_BORDER = rgb(0xe5 / 255, 0xe1 / 255, 0xd6 / 255);
+const COLOR_BORDER = rgb(0xdd / 255, 0xd8 / 255, 0xca / 255);
 const COLOR_WHITE = rgb(1, 1, 1);
-const COLOR_EMERALD_BG = rgb(0xec / 255, 0xfd / 255, 0xf5 / 255);
-const COLOR_EMERALD_TEXT = rgb(0x06 / 255, 0x5f / 255, 0x46 / 255);
-const COLOR_AMBER_BG = rgb(0xff / 255, 0xfb / 255, 0xeb / 255);
-const COLOR_AMBER_TEXT = rgb(0x92 / 255, 0x40 / 255, 0x0e / 255);
-const COLOR_ROSE_BG = rgb(0xff / 255, 0xf1 / 255, 0xf2 / 255);
-const COLOR_ROSE_TEXT = rgb(0x9f / 255, 0x12 / 255, 0x39 / 255);
+const COLOR_DANGER_BG = rgb(0xfe / 255, 0xf2 / 255, 0xf2 / 255);
+const COLOR_DANGER_TEXT = rgb(0xb9 / 255, 0x1c / 255, 0x1c / 255);
 
 const PAGE_WIDTH = 595.28; // A4 width in pt
 const PAGE_HEIGHT = 841.89; // A4 height in pt
@@ -318,21 +314,21 @@ function drawVerifierBadge(
     y: cursor.y - pillHeight + 8,
     width: CONTENT_WIDTH,
     height: pillHeight,
-    color: COLOR_EMERALD_BG,
-    borderColor: COLOR_EMERALD_TEXT,
+    color: COLOR_LIME,
+    borderColor: COLOR_CHARCOAL,
     borderWidth: 0.75,
   });
 
   const label = fallbackUsed
-    ? "VERIFIED: Selisih Rp0 (Neuro-Symbolic Verifier - Deterministic Fallback)"
-    : "VERIFIED: Selisih Rp0 (Neuro-Symbolic Verifier - Two-Layer Passed)";
+    ? "TERVERIFIKASI: Selisih Rp0 (Verifikasi Otomatis - Template Standar)"
+    : "TERVERIFIKASI: Selisih Rp0 (Verifikasi Angka Cocok 100%)";
 
   cursor.page.drawText(sanitizeWinAnsi(label), {
     x: MARGIN_X + 10,
     y: cursor.y - 7,
     size: 8.5,
     font: cursor.fontBold,
-    color: COLOR_EMERALD_TEXT,
+    color: COLOR_CHARCOAL,
   });
 
   const decisionText = sanitizeWinAnsi(`STATUS: ${decision}`);
@@ -342,7 +338,7 @@ function drawVerifierBadge(
     y: cursor.y - 7,
     size: 8,
     font: cursor.fontMono,
-    color: COLOR_EMERALD_TEXT,
+    color: COLOR_CHARCOAL,
   });
 
   cursor.y -= 32;
@@ -852,10 +848,10 @@ export async function generateTaxDeclarationPdf(
 
   const statusColor =
     taxStatus === "EXCEEDED_THRESHOLD"
-      ? { bg: COLOR_ROSE_BG, text: COLOR_ROSE_TEXT, label: "MELEBIHI AMBANG BATAS (EXCEEDED_THRESHOLD)" }
+      ? { bg: COLOR_DANGER_BG, text: COLOR_DANGER_TEXT, label: "MELEBIHI AMBANG BATAS (EXCEEDED_THRESHOLD)" }
       : taxStatus === "APPROACHING_THRESHOLD"
-        ? { bg: COLOR_AMBER_BG, text: COLOR_AMBER_TEXT, label: "MENDEKATI AMBANG BATAS (APPROACHING_THRESHOLD)" }
-        : { bg: COLOR_EMERALD_BG, text: COLOR_EMERALD_TEXT, label: "AMAN / DI BAWAH AMBANG BATAS (SAFE)" };
+        ? { bg: COLOR_LIME, text: COLOR_CHARCOAL, label: "MENDEKATI AMBANG BATAS (APPROACHING_THRESHOLD)" }
+        : { bg: COLOR_CREAM, text: COLOR_CHARCOAL, label: "AMAN / DI BAWAH AMBANG BATAS (SAFE)" };
 
   drawSectionHeading(
     cursor,
@@ -928,7 +924,7 @@ export async function generateTaxDeclarationPdf(
   ensureSpace(cursor, 110);
   drawWrappedText(
     cursor,
-    "Surat pernyataan ini dihasilkan dari data transaksi yang telah lolos Neuro-Symbolic Verification dengan selisih Rp0 untuk keperluan pelaporan dan simulasi kepatuhan PMK 37/2025.",
+    "Surat pernyataan ini dihasilkan dari data transaksi yang telah lolos verifikasi angka otomatis dengan selisih Rp0 untuk keperluan pelaporan dan simulasi kepatuhan PMK 37/2025.",
     { size: 8.5, lineHeight: 12.5, color: COLOR_MUTED }
   );
   cursor.y -= 14;

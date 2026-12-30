@@ -72,8 +72,8 @@ async function requestDraftActionPlansWithGemini(
   const structuredModel = model.withStructuredOutput(ActionPlanDraftsSchema);
 
   const groundTruth = {
-    batch: input.batch,
-    store_context: input.storeContext,
+    // Narrative drafting needs the marketplace and totals, never the seller profile.
+    marketplace: input.batch.marketplace,
     deterministic_summary: input.summary,
     pmk37_threshold_idr: PMK37_THRESHOLD_IDR,
     finding_counts: {

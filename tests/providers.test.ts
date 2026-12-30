@@ -76,3 +76,39 @@ it("retries a transient draft failure once and redacts provider errors", async (
   expect(invoke.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
   fallback(result);
 });
+
+it("does not attribute another parcel's weight to the expected tracking number", async () => {
+  vi.stubEnv("GEMINI_API_KEY", "stub");
+  invoke.mockResolvedValue({ weight_gram: 1100, tracking_number: "OTHER", confidence: 1 });
+  const evidence = await extractWeighingEvidence("/demo/evidence-1.png", {
+    tracking_number: "SG-JNE-2026-001",
+  });
+  expect(evidence.source).not.toBe("gemini_vision");
+  expect(evidence.tracking_number).toBe("SG-JNE-2026-001");
+  fallback(evidence);
+});
+
+it("keeps the profile, file name and internal identifiers out of the draft prompt", async () => {
+  vi.stubEnv("GEMINI_API_KEY", "stub");
+  invoke.mockResolvedValue({});
+  await draftActionPlansWithGemini({
+    findings: [], skuRecommendations: [], summary: { total_orders: 17 },
+    batch: { marketplace: "mixed", id: "PRIVATE_SENTINEL", thread_id: "PRIVATE_SENTINEL", file_name: "PRIVATE_SENTINEL" },
+    storeContext: { store_name: "PRIVATE_SENTINEL", owner_name: "PRIVATE_SENTINEL" },
+  } as unknown as DraftActionPlansInput);
+  expect(invoke.mock.calls[0][0]).toContain('"total_orders": 17');
+  expect(invoke.mock.calls[0][0]).not.toContain("PRIVATE_SENTINEL");
+});
+
+it("accepts a matching tracking number and preserves measured weight", async () => {
+  vi.stubEnv("GEMINI_API_KEY", "stub");
+  invoke.mockResolvedValue({ weight_gram: 1100, tracking_number: " sg-jne-2026-001 ", confidence: 1 });
+  const result = await extractWeighingEvidence("/demo/evidence-1.png");
+  expect(result).toMatchObject({ source: "gemini_vision", weight_gram: 1100, provenance: { outcome: "live" } });
+});
+
+it("does not substitute a different demo parcel when the provider is offline", async () => {
+  vi.stubEnv("GEMINI_API_KEY", "");
+  const result = await extractWeighingEvidence("/demo/evidence-1.png", { tracking_number: "OTHER" });
+  expect(result).toMatchObject({ source: "fallback_unavailable", weight_gram: 0, tracking_number: "OTHER" });
+});

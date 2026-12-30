@@ -77,7 +77,8 @@ function buildFallbackResult(
     };
   }
 
-  if (synthetic) {
+  if (synthetic && (!fallbackMeta?.tracking_number?.trim() ||
+      synthetic.tracking_number.toUpperCase() === fallbackMeta.tracking_number.trim().toUpperCase())) {
     return {
       weight_gram: synthetic.actual_weight_gram,
       tracking_number: synthetic.tracking_number,
@@ -152,6 +153,12 @@ async function requestVisionEvidence(
           );
         }
         const extracted = parsed.data;
+        const expected = fallbackMeta?.tracking_number?.trim() ||
+          (Object.hasOwn(SYNTHETIC_EVIDENCE_META, imageUrl)
+            ? SYNTHETIC_EVIDENCE_META[imageUrl].tracking_number : undefined);
+        if (expected && extracted.tracking_number.toUpperCase() !== expected.toUpperCase()) {
+          return buildFallbackResult(imageUrl, fallbackMeta);
+        }
         return {
           weight_gram: Math.trunc(extracted.weight_gram),
           tracking_number: extracted.tracking_number.trim(),

@@ -1,3 +1,5 @@
+import { getPool } from "@/lib/db/pool";
+import { requestOwner } from "@/lib/session";
 import type { AgentSseEvent } from "@/lib/agent/events";
 import { runAuditPipelineWithEvents } from "@/lib/agent/graph";
 
@@ -24,6 +26,11 @@ export async function GET(
     );
   }
 
+  const owner = requestOwner(_request);
+  if (!owner || !/^[a-zA-Z0-9_-]{1,128}$/.test(threadId) || !(await getPool().query(
+    "SELECT 1 FROM settlement_batches WHERE thread_id=$1 AND owner_hash=$2", [threadId, owner]
+  )).rowCount) return Response.json({ error: "Batch tidak ditemukan." }, { status: 404 });
+
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream<Uint8Array>({
@@ -40,14 +47,12 @@ export async function GET(
       };
 
       try {
-        await runAuditPipelineWithEvents(threadId.trim(), send);
-      } catch (error) {
+        await runAuditPipelineWithEvents(threadId, send, owner);
+      } catch {
         send({
           type: "error",
           message:
-            error instanceof Error
-              ? error.message
-              : "Gagal menjalankan SSE stream audit.",
+            "Gagal menjalankan SSE stream audit.",
           timestamp: new Date().toISOString(),
         });
       } finally {
@@ -67,7 +72,7 @@ export async function GET(
     status: 200,
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
+      "Cache-Control": "private, no-store, no-transform",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     },

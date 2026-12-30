@@ -141,3 +141,6 @@ VALUES (
     'system_seed'
 )
 ON CONFLICT (header_hash) DO NOTHING;
+
+-- Existing unowned batches stay inaccessible to browser sessions.
+ALTER TABLE settlement_batches ADD COLUMN IF NOT EXISTS owner_hash text;

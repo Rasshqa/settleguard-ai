@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
-import dotenv from "dotenv";
+import "./test-db";
+import { ownerHash, sessionCookie } from "@/lib/session";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closePool, getPool } from "@/lib/db/pool";
 import { verifyAuditChain } from "@/lib/audit/hash-chain";
@@ -28,7 +29,8 @@ import {
 import { computeProjectedMarginBps } from "@/lib/rules/audit-rules";
 import { GET as downloadDocumentRoute } from "@/app/api/v1/documents/[approvalId]/download/route";
 
-dotenv.config({ path: ".env.local" });
+const token = "c".repeat(64);
+const owner = ownerHash(token);
 
 const TEST_PREFIX = "[TEST-HITL]";
 const createdBatchIds: string[] = [];
@@ -127,11 +129,11 @@ async function seedBatchWithGates(label: string) {
   const batchRes = await pool.query(
     `INSERT INTO settlement_batches (
        thread_id, preset_type, store_name, marketplace, file_name,
-       store_context, total_orders, gross_revenue_idr, detected_leakage_idr, status
+       store_context, total_orders, gross_revenue_idr, detected_leakage_idr, status, owner_hash
      )
-     VALUES ($1, 'standard', $2, 'mixed', 'test-hitl.csv', $3::jsonb, 25, 38000000, 1500000, 'WAITING_HITL')
+     VALUES ($1, 'standard', $2, 'mixed', 'test-hitl.csv', $3::jsonb, 25, 38000000, 1500000, 'WAITING_HITL', $4)
      RETURNING id, thread_id`,
-    [threadId, `${TEST_PREFIX} ${label}`, JSON.stringify(storeContextWithIngest)]
+    [threadId, `${TEST_PREFIX} ${label}`, JSON.stringify(storeContextWithIngest), owner]
   );
 
   const batchId = String(batchRes.rows[0].id);
@@ -431,6 +433,7 @@ describe("Neon PostgreSQL HITL resolution & idempotency integration", () => {
     const idemKey = `idem-g1-approve-${crypto.randomUUID()}`;
 
     const first = await resolveHitlGate({
+      owner,
       approvalId: gate1Id,
       idempotencyKey: idemKey,
       decision: "APPROVED",
@@ -446,6 +449,7 @@ describe("Neon PostgreSQL HITL resolution & idempotency integration", () => {
 
     // Duplicate replay with same key & approvalId
     const replay = await resolveHitlGate({
+      owner,
       approvalId: gate1Id,
       idempotencyKey: idemKey,
       decision: "APPROVED",
@@ -477,6 +481,7 @@ describe("Neon PostgreSQL HITL resolution & idempotency integration", () => {
     // Same idempotency key on Gate 2 must throw 409
     await expect(
       resolveHitlGate({
+      owner,
         approvalId: gate2Id,
         idempotencyKey: idemKey,
         decision: "APPROVED",
@@ -488,6 +493,7 @@ describe("Neon PostgreSQL HITL resolution & idempotency integration", () => {
     const { batchId, gate1Id, gate2Id, gate3Id } = await seedBatchWithGates("edit-flow");
 
     const g1Edit = await resolveHitlGate({
+      owner,
       approvalId: gate1Id,
       idempotencyKey: `idem-g1-edit-${crypto.randomUUID()}`,
       decision: "EDITED",
@@ -513,6 +519,7 @@ describe("Neon PostgreSQL HITL resolution & idempotency integration", () => {
     });
 
     const g2Edit = await resolveHitlGate({
+      owner,
       approvalId: gate2Id,
       idempotencyKey: `idem-g2-edit-${crypto.randomUUID()}`,
       decision: "EDITED",
@@ -560,12 +567,14 @@ describe("Neon PostgreSQL HITL resolution & idempotency integration", () => {
     const { batchId, gate1Id, gate2Id, gate3Id } = await seedBatchWithGates("reject-g2");
 
     await resolveHitlGate({
+      owner,
       approvalId: gate1Id,
       idempotencyKey: `idem-g1-ok-${crypto.randomUUID()}`,
       decision: "APPROVED",
     });
 
     const rejectRes = await resolveHitlGate({
+      owner,
       approvalId: gate2Id,
       idempotencyKey: `idem-g2-rej-${crypto.randomUUID()}`,
       decision: "REJECTED",
@@ -602,6 +611,7 @@ describe("Neon PostgreSQL HITL resolution & idempotency integration", () => {
 
     try {
       await resolveHitlGate({
+      owner,
         approvalId: gate1Id,
         idempotencyKey: "   ",
         decision: "APPROVED",
@@ -614,6 +624,7 @@ describe("Neon PostgreSQL HITL resolution & idempotency integration", () => {
 
     try {
       await resolveHitlGate({
+      owner,
         approvalId: gate2Id,
         idempotencyKey: `idem-g2-queued-${crypto.randomUUID()}`,
         decision: "APPROVED",
@@ -728,11 +739,11 @@ async function seedGate3Batch(label: string) {
   const batchRes = await pool.query(
     `INSERT INTO settlement_batches (
        thread_id, preset_type, store_name, marketplace, file_name,
-       store_context, total_orders, gross_revenue_idr, detected_leakage_idr, status
+       store_context, total_orders, gross_revenue_idr, detected_leakage_idr, status, owner_hash
      )
-     VALUES ($1, 'standard', $2, 'mixed', 'test-g3.csv', $3::jsonb, 10, 1500000, 200000, 'WAITING_HITL')
+     VALUES ($1, 'standard', $2, 'mixed', 'test-g3.csv', $3::jsonb, 10, 1500000, 200000, 'WAITING_HITL', $4)
      RETURNING id`,
-    [threadId, `${G3_TEST_PREFIX} ${label}`, JSON.stringify(storeContext)]
+    [threadId, `${G3_TEST_PREFIX} ${label}`, JSON.stringify(storeContext), owner]
   );
   const batchId = String(batchRes.rows[0].id);
   g3CreatedBatchIds.push(batchId);
@@ -835,6 +846,7 @@ describe("Neon PostgreSQL HITL Gate 3 SKU pricing & CSV download integration", (
     const idemKey = `idem-g3-approve-${crypto.randomUUID()}`;
 
     const res = await resolveHitlGate({
+      owner,
       approvalId: batch1.gate3Id,
       idempotencyKey: idemKey,
       decision: "APPROVED",
@@ -849,6 +861,7 @@ describe("Neon PostgreSQL HITL Gate 3 SKU pricing & CSV download integration", (
 
     // Replay duplicate Idempotency-Key
     const replay = await resolveHitlGate({
+      owner,
       approvalId: batch1.gate3Id,
       idempotencyKey: idemKey,
       decision: "APPROVED",
@@ -890,7 +903,7 @@ describe("Neon PostgreSQL HITL Gate 3 SKU pricing & CSV download integration", (
 
     // Verify GET /api/v1/documents/[approvalId]/download serves sanitized CSV
     const csvResp = await downloadDocumentRoute(
-      new Request(`http://localhost/api/v1/documents/${batch1.gate3Id}/download`),
+      new Request(`http://localhost/api/v1/documents/${batch1.gate3Id}/download`, { headers: { cookie: sessionCookie + "=" + token } }),
       { params: Promise.resolve({ approvalId: batch1.gate3Id }) }
     );
     expect(csvResp.status).toBe(200);
@@ -920,6 +933,7 @@ describe("Neon PostgreSQL HITL Gate 3 SKU pricing & CSV download integration", (
     // Reject non-integer / non-positive override with 400
     await expect(
       resolveHitlGate({
+      owner,
         approvalId: batch.gate3Id,
         idempotencyKey: `idem-g3-bad-${crypto.randomUUID()}`,
         decision: "EDITED",
@@ -930,6 +944,7 @@ describe("Neon PostgreSQL HITL Gate 3 SKU pricing & CSV download integration", (
     // Reject unknown sku_code override with 400
     await expect(
       resolveHitlGate({
+      owner,
         approvalId: batch.gate3Id,
         idempotencyKey: `idem-g3-unknown-sku-${crypto.randomUUID()}`,
         decision: "EDITED",
@@ -938,6 +953,7 @@ describe("Neon PostgreSQL HITL Gate 3 SKU pricing & CSV download integration", (
     ).rejects.toMatchObject({ status: 400 });
 
     const editedRes = await resolveHitlGate({
+      owner,
       approvalId: batch.gate3Id,
       idempotencyKey: `idem-g3-edit-${crypto.randomUUID()}`,
       decision: "EDITED",
@@ -994,6 +1010,7 @@ describe("Neon PostgreSQL HITL Gate 3 SKU pricing & CSV download integration", (
     const batch = await seedGate3Batch("reject");
 
     const rejRes = await resolveHitlGate({
+      owner,
       approvalId: batch.gate3Id,
       idempotencyKey: `idem-g3-reject-${crypto.randomUUID()}`,
       decision: "REJECTED",

@@ -32,3 +32,7 @@ git diff --check
 ```
 
 Jalankan semua validasi di atas sebelum review. Stage hanya file tiket, periksa git diff --cached, commit dan git push -u origin HEAD. Buat Draft PR jika belum selesai. Gunakan Closes #nomor saat seluruh kriteria terpenuhi. Cantumkan AI, bagian yang dibantu, keputusan dan verifikasi manusia di PR dan [log](docs/team/AI_CONTRIBUTION_LOG.md). Sertakan bukti sintetis yang sudah disensor. Minta satu reviewer manusia selain author. Dilarang auto-merge, push langsung ke main dan deploy tanpa koordinasi Rashqa.
+
+### Demo sesi (#2)
+
+Di branch #2 jalankan migrasi lokal sebelum mencoba preset. Batch lama tanpa pemilik tidak dapat diklaim. Browser baru membuat sesi baru. Hanya preset standard dan schema_drift diterima di build produksi. Kolom profil dari klien diabaikan. Custom demo dan upload hanya untuk data sintetis saat npm run dev dengan SG_LOCAL_IMPORT=1 dan database loopback. Saat menjalankan hasil build lokal, tetapkan RATE_LIMIT_SALT sementara dari generator acak dan gunakan host lokal. Jangan menyimpan nilainya di Git.

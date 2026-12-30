@@ -27,6 +27,7 @@ export type OverrideDiffMap = Record<
 
 export interface ResolveHitlGateInput {
   approvalId: string;
+  owner: string | null;
   idempotencyKey: string;
   decision: ResolvableHitlDecision;
   editedPayload?: Record<string, unknown>;
@@ -531,7 +532,14 @@ export async function resolveHitlGate(
   try {
     await client.query("BEGIN");
 
-    // 1. Check idempotency key globally first.
+    // Authorize before returning a replay or changing the gate.
+    const owned = await client.query(
+      `SELECT b.id FROM settlement_batches b
+       JOIN hitl_approvals a ON a.batch_id = b.id
+       WHERE a.id = $1 AND b.owner_hash = $2 FOR UPDATE OF b`,
+      [approvalId, input.owner]
+    );
+    if (!owned.rowCount) throw new HitlResolutionError(404, "Persetujuan tidak ditemukan.");
     const existingByKeyRes = await client.query(
       `SELECT * FROM hitl_approvals WHERE idempotency_key = $1 LIMIT 1`,
       [idempotencyKey]

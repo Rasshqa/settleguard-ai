@@ -19,6 +19,8 @@ npm run build
 npm run dev
 ```
 
+Vitest memeriksa DATABASE_URL dari shell sebelum memuat suite. Gunakan PostgreSQL di 127.0.0.1 atau localhost dengan nama berakhiran _test tanpa parameter URL. Guard ini tidak berlaku untuk db:migrate. Periksa target sebelum migrasi.
+
 Bila sg_test sudah tersedia, pastikan database tersebut khusus pengujian dan lewati createdb. Gunakan autentikasi PostgreSQL lokal sesuai mesin. Ulangi export di setiap shell. Akses http://localhost:3000 dengan preset sintetis. Migrasi dan tes menulis data. Jangan gunakan data penjual atau kunci layanan asli.
 
 ## Satu issue per branch

@@ -9,7 +9,7 @@ Snapshot awal sebelum merge. Cek [GitHub Issues](https://github.com/Rasshqa/sett
 | A01 | 4.1,4.3,8.2 | [#3](https://github.com/Rasshqa/settleguard-ai/issues/3) Lengkapi matriks batas IDR dan margin SKU | Arsa | P0 | - | 2027-01-01 | NOT_STARTED |
 | F01 | 7.3,8.2,8.5 | [#4](https://github.com/Rasshqa/settleguard-ai/issues/4) Rekam baseline QA dua ukuran dan akses keyboard | Fagian | P0 | - | 2027-01-01 | NOT_STARTED |
 | R02 | 3.2,4.4,6.2,6.4 | [#5](https://github.com/Rasshqa/settleguard-ai/issues/5) Integrasikan perubahan lokal HITL dan buktikan rollback saat gagal | Rashqa | P0 | [#2](https://github.com/Rasshqa/settleguard-ai/issues/2) | 2027-01-02 | BLOCKED |
-| R03 | 3.3,5.3,8.3,9.1–9.4 | [#6](https://github.com/Rasshqa/settleguard-ai/issues/6) Batasi alat dan validasi provenance provider saat gagal | Rashqa | P0 | - | 2027-01-02 | NOT_STARTED |
+| R03 | 3.3,5.3,8.3,9.1–9.4 | [#6](https://github.com/Rasshqa/settleguard-ai/issues/6) Batasi alat dan validasi provenance provider saat gagal | Rashqa | P0 | - | 2027-01-02 | IN_PROGRESS |
 | A02 | 4.2 | [#7](https://github.com/Rasshqa/settleguard-ai/issues/7) Verifikasi sumber dan syarat aturan simulasi | Arsa | P0 | - | 2027-01-02 | NOT_STARTED |
 | A03 | 5.1,9.4 | [#8](https://github.com/Rasshqa/settleguard-ai/issues/8) Lengkapi bukti Audit Finding untuk data yang tidak cukup | Arsa | P0 | [#3](https://github.com/Rasshqa/settleguard-ai/issues/3) | 2027-01-03 | BLOCKED |
 | R04 | 6.3,9.1,9.2 | [#9](https://github.com/Rasshqa/settleguard-ai/issues/9) Bekukan kontrak event SSE dan pemulihan | Rashqa | P0 | [#5](https://github.com/Rasshqa/settleguard-ai/issues/5), [#6](https://github.com/Rasshqa/settleguard-ai/issues/6) | 2027-01-03 | BLOCKED |

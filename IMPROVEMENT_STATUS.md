@@ -37,3 +37,7 @@ Snapshot Phase 0. Bukti lokal mencakup pekerjaan yang belum digabung. DONE lokal
 | 10–11 | IN_PROGRESS | Urutan TASK_MAP dan keputusan freeze #13 |
 | 12–13 | DONE | Laporan snapshot, arsitektur dan tracker tersedia. Review rilis terpisah |
 | Konektor merchant | NOT_STARTED | Eksekusi eksternal ditunda #21 |
+
+## Pemeriksaan pra-freeze #13
+
+Bukti terbaru berada di [keputusan pra-freeze](docs/team/FREEZE.md). Implementasi #5 dan #9 sudah diajukan sebagai PR bertumpuk. Status BLOCKED pada peta awal tetap berlaku untuk integrasi yang menunggu dependency. Temuan dependensi yang tersisa pada #26 ditangani dalam kandidat #13. Tidak ada perubahan ke main atau persetujuan rilis.

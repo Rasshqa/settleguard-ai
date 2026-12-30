@@ -30,7 +30,7 @@
     "react-dom": "^19.0.0",
     "recharts": "^2.15.1",
     "three": "^0.173.0",
-    "xlsx": "^0.18.5",
+    "xlsx": "file:vendor/xlsx-0.20.3.tgz",
     "zod": "^4.6.7"
   },
   "devDependencies": {

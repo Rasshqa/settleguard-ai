@@ -1,4 +1,5 @@
-import { END, interrupt, START, StateGraph } from "@langchain/langgraph";
+import { checkGrounding } from "./verifier";
+import { Command, END, interrupt, START, StateGraph } from "@langchain/langgraph";
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
 import { getPool } from "@/lib/db/pool";
 import {
@@ -6,6 +7,8 @@ import {
   SYNTHETIC_EVIDENCE_META,
 } from "@/lib/demo/bundles";
 import {
+  SettlementTransactionInputSchema,
+  DeterministicSummarySchema,
   stripIngestContext,
   type AuditFinding,
   type EvidenceImageRef,
@@ -213,7 +216,10 @@ async function ingestAndNormalizeNode(
     }
   }
 
+  const plan = ["biaya admin dan retur COD", "omzet tahunan", "margin produk"];
+  if (batch.rawIngest?.evidence_images?.length) plan.splice(1, 0, "foto resi dan tarif kurir");
   await appendAuditChainLog(batch.id, "AGENT_NODE", "SCHEMA_NORMALIZED", {
+    plan, mapping: lookup.mapping, thread_id: batch.thread_id, mapping_version: "aliases-v1",
     header_hash: lookup.headerHash,
     schema_cache_hit: lookup.cacheHit,
     schema_source: lookup.source,
@@ -225,6 +231,7 @@ async function ingestAndNormalizeNode(
 
   return {
     marketplace: batch.marketplace,
+    plan,
     schema_mapping: lookup.mapping,
     schema_cache_hit: lookup.cacheHit,
     schema_source: lookup.source,
@@ -239,7 +246,7 @@ async function deterministicAuditNode(
   const pool = getPool();
 
   const txRes = await pool.query(
-    `SELECT id, marketplace, order_id, sku_code, tx_date, quantity,
+    `SELECT id, marketplace, order_id, sku_code, tx_date::text, quantity,
             gross_amount_idr, cogs_idr, cogs_estimated, admin_fee_idr,
             shipping_charged_idr, net_payout_idr, is_cod_return,
             tracking_number, courier, origin_city, destination_city,
@@ -276,6 +283,9 @@ async function deterministicAuditNode(
       ? String(r.evidence_image_url)
       : null,
   }));
+
+  if (!txRows.length || txRows.length > 200) throw new Error("Invalid transaction count");
+  for (const tx of txRows) SettlementTransactionInputSchema.parse(tx);
 
   const preExtractedEvidence = new Map<
     string,
@@ -356,8 +366,8 @@ async function deterministicAuditNode(
     }
   }
 
-  const shippingComparisons: ShippingComparisonInput[] = await Promise.all(
-    evidenceTxs.map(async (tx) => {
+  const candidates = await Promise.all(
+    evidenceTxs.map(async (tx): Promise<ShippingComparisonInput | null> => {
       const imageUrl = tx.evidence_image_url as string;
       const synthetic = SYNTHETIC_EVIDENCE_META[imageUrl];
       const rawRef =
@@ -376,16 +386,15 @@ async function deterministicAuditNode(
           confidence: rawRef?.confidence ?? synthetic?.confidence,
         }));
 
-      const origin = tx.origin_city ?? synthetic?.origin_city ?? "Bogor";
-      const destination =
-        tx.destination_city ?? synthetic?.destination_city ?? "Jakarta Selatan";
-      const courier = tx.courier ?? synthetic?.courier ?? "JNE";
-      const weightGram =
-        evidence.weight_gram > 0
-          ? evidence.weight_gram
-          : tx.billed_weight_gram && tx.billed_weight_gram > 0
-            ? tx.billed_weight_gram
-            : 1000;
+      const origin = tx.origin_city ?? synthetic?.origin_city;
+      const destination = tx.destination_city ?? synthetic?.destination_city;
+      const courier = tx.courier ?? synthetic?.courier;
+      const weightGram = evidence.weight_gram;
+      if (!origin || !destination || !courier || !weightGram || !tx.tracking_number ||
+          evidence.tracking_number.trim().toUpperCase() !== tx.tracking_number.trim().toUpperCase()) {
+        visionSources[tx.order_id] = "inconclusive";
+        return null;
+      }
 
       const rate = await checkBiteshipRate(origin, destination, weightGram, courier);
       const key = tx.tracking_number ?? tx.order_id;
@@ -407,13 +416,15 @@ async function deterministicAuditNode(
     })
   );
 
-  if (shippingComparisons.length > 0) {
+  const shippingComparisons = candidates.filter((item): item is ShippingComparisonInput => item !== null);
+  if (candidates.length > 0) {
     await appendAuditChainLog(
       batch.id,
       "DETERMINISTIC_TOOL",
       "SHIPPING_FORENSICS_CHECK",
       {
         checked_count: shippingComparisons.length,
+        inconclusive_count: candidates.length - shippingComparisons.length,
         shipping_sources: shippingSources,
         vision_sources: visionSources,
         comparisons: shippingComparisons.map((c) => ({
@@ -434,29 +445,11 @@ async function deterministicAuditNode(
     shippingComparisons
   );
 
+  DeterministicSummarySchema.parse(auditResult.summary);
   const persistedFindings: AuditFinding[] = await persistAuditResults(
     batch.id,
     auditResult.findings,
     auditResult.summary
-  );
-
-  await appendAuditChainLog(
-    batch.id,
-    "DETERMINISTIC_TOOL",
-    "DETERMINISTIC_AUDIT_COMPLETED",
-    {
-      total_orders: auditResult.summary.total_orders,
-      gross_revenue_idr: auditResult.summary.gross_revenue_idr,
-      total_leakage_idr: auditResult.summary.total_leakage_idr,
-      admin_discount_leakage_idr: auditResult.summary.admin_discount_leakage_idr,
-      cod_return_leakage_idr: auditResult.summary.cod_return_leakage_idr,
-      shipping_discrepancy_idr: auditResult.summary.shipping_discrepancy_idr,
-      tax_status: auditResult.summary.tax_status,
-      estimated_pph22_idr: auditResult.summary.estimated_pph22_idr,
-      eroded_sku_count: auditResult.summary.eroded_sku_count,
-      finding_count: persistedFindings.length,
-      shipping_sources: shippingSources,
-    }
   );
 
   return {
@@ -498,10 +491,12 @@ async function draftActionPlansNode(
   };
 }
 
-async function upsertHitlApprovals(
+async function publishHitlApprovals(
   batch: LoadedBatchRecord,
   drafts: ActionPlanDrafts,
   meta: {
+    evidenceIds: string[];
+    retryCount: number;
     verifierFallback: boolean;
     draftSource: "gemini_ai" | "deterministic_fallback";
     layer1Checked: number;
@@ -538,6 +533,13 @@ async function upsertHitlApprovals(
 
   for (const gate of gates) {
     const proposedPayload = {
+      ...(gate.gate_type !== "GATE_3_SKU_PRICING" && { store_profile: {
+        store_name: batch.storeContext.store_name, owner_name: batch.storeContext.owner_name,
+        fictional_npwp: batch.storeContext.fictional_npwp, address: batch.storeContext.address,
+      } }),
+      rule_version: "sg-idr-v1",
+      evidence_ids: meta.evidenceIds,
+      narrative_source: "deterministic_template",
       ...gate.draft,
       verifier_status: {
         passed: true,
@@ -561,37 +563,33 @@ async function upsertHitlApprovals(
     paramIdx += 5;
   }
 
-  const upsertRes = await pool.query(
-    `INSERT INTO hitl_approvals (
-       batch_id, thread_id, gate_type, proposed_payload, decision
-     )
-     VALUES ${placeholders.join(", ")}
-     ON CONFLICT (batch_id, gate_type) DO UPDATE
-     SET proposed_payload = CASE
-           WHEN hitl_approvals.decision IN ('APPROVED', 'EDITED', 'REJECTED')
-           THEN hitl_approvals.proposed_payload
-           ELSE EXCLUDED.proposed_payload
-         END,
-         decision = CASE
-           WHEN hitl_approvals.decision IN ('APPROVED', 'EDITED', 'REJECTED')
-           THEN hitl_approvals.decision
-           ELSE EXCLUDED.decision
-         END
-     RETURNING id, gate_type`,
-    values
-  );
-
-  for (const row of upsertRes.rows) {
-    approvalIds[String(row.gate_type) as GateType] = String(row.id);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const batchLock = await client.query(
+      "SELECT id FROM settlement_batches WHERE id=$1 AND status='PROCESSING' FOR UPDATE", [batch.id]);
+    if (!batchLock.rowCount) throw new Error("Batch no longer processing");
+    const inserted = await client.query(
+      `INSERT INTO hitl_approvals (batch_id, thread_id, gate_type, proposed_payload, decision)
+       VALUES ${placeholders.join(", ")} RETURNING id, gate_type`, values);
+    for (const row of inserted.rows) {
+      approvalIds[row.gate_type as GateType] = row.id;
+    }
+    await client.query("UPDATE settlement_batches SET status='WAITING_HITL' WHERE id=$1", [batch.id]);
+    await appendAuditChainLog(batch.id, "AGENT_NODE", "NEURO_SYMBOLIC_VERIFIED", {
+      passed: true, diff_idr: 0, verifier_fallback: meta.verifierFallback,
+      model: meta.draftSource === "gemini_ai" ? process.env.GEMINI_MODEL || "gemini-2.5-flash" : null,
+      draft_source: meta.draftSource, layer1_checked: meta.layer1Checked,
+      layer2_checked: meta.layer2Checked, approval_ids: approvalIds,
+      retry_count: meta.retryCount, rule_version: "sg-idr-v1",
+    }, client);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
   }
-
-  await pool.query(
-    `UPDATE settlement_batches
-     SET status = 'WAITING_HITL'
-     WHERE id = $1 AND status = 'PROCESSING'`,
-    [batch.id]
-  );
-
   return approvalIds;
 }
 
@@ -632,8 +630,13 @@ async function neuroSymbolicVerifierNode(
     layer1Checked = check.layer1_checked;
     layer2Checked = check.layer2_checked;
 
-    if (check.passed && parsedDrafts.success) {
-      finalDrafts = parsedDrafts.data;
+    const grounded = buildVerifiedDeterministicDrafts(batchMeta, batch.storeContext,
+      state.deterministic_summary, state.findings, state.sku_recommendations);
+    if (parsedDrafts.success && !checkGrounding(parsedDrafts.data, grounded)) {
+      check.errors.push("Unsupported narrative or reference");
+    }
+    if (check.passed && !check.errors.length && parsedDrafts.success) {
+      finalDrafts = grounded;
       verifierFallback = false;
       draftSource = "gemini_ai";
     } else if (state.retry_count < MAX_VERIFIER_RETRIES) {
@@ -645,7 +648,7 @@ async function neuroSymbolicVerifierNode(
         {
           retry_count: nextRetry,
           error_count: check.errors.length,
-          errors: check.errors,
+          errors: ["Draft validation mismatch"],
         }
       );
 
@@ -673,33 +676,20 @@ async function neuroSymbolicVerifierNode(
       batch.storeContext,
       state.sku_recommendations
     );
+    if (!fallbackCheck.passed) throw new Error("Deterministic verification failed");
     layer1Checked = fallbackCheck.layer1_checked;
     layer2Checked = fallbackCheck.layer2_checked;
     verifierFallback = true;
     draftSource = "deterministic_fallback";
   }
 
-  const approvalIds = await upsertHitlApprovals(batch, finalDrafts, {
+  const approvalIds = await publishHitlApprovals(batch, finalDrafts, {
+    evidenceIds: state.findings.map(f => f.id),
+    retryCount: state.retry_count,
     verifierFallback,
     draftSource,
     layer1Checked,
     layer2Checked,
-  });
-
-  await appendAuditChainLog(batch.id, "AGENT_NODE", "NEURO_SYMBOLIC_VERIFIED", {
-    passed: true,
-    diff_idr: 0,
-    verifier_fallback: verifierFallback,
-    draft_source: draftSource,
-    retry_count: state.retry_count,
-    layer1_checked: layer1Checked,
-    layer2_checked: layer2Checked,
-    reason_for_fallback: verifierFallback
-      ? state.draft_failed
-        ? state.verification_errors[0] ?? "Gemini unavailable"
-        : "Max verifier retries exceeded"
-      : null,
-    approval_ids: approvalIds,
   });
 
   return {
@@ -902,8 +892,8 @@ async function emitRestoredBatchState(
     emit(
       makeEvent({
         type: "hitl_interrupt",
-        node: "hitl_gate_1_dispute",
-        title: `Menunggu persetujuan Anda`,
+        node: [...gateNodes].find(([, gate]) => gate === activeApproval.gate_type)?.[0],
+        title: "Menunggu persetujuan Anda",
         message: "Pengecekan dijeda sampai Anda meninjau dan menyetujui langkah yang sedang aktif.",
         badges: [{ label: "Menunggu Anda", tone: "lime" }],
         payload: {
@@ -961,19 +951,25 @@ export async function runAuditPipelineWithEvents(
   const status = String(batchRow.status);
   const marketplace = String(batchRow.marketplace);
 
+  if (status === "FAILED") {
+    emit(makeEvent({ type: "error", message: "Audit gagal. Periksa laporan lalu unggah ulang." }));
+    return {};
+  }
   // Already paused at HITL or completed: do not re-execute LangGraph.
   if (status === "WAITING_HITL" || status === "COMPLETED") {
+    await reconcileGates(threadId, owner);
     await emitRestoredBatchState(pool, batchRow, emit);
     return {};
   }
 
-  // Acquire session-level PostgreSQL advisory lock so concurrent SSE connects
+  // Acquire transaction-level PostgreSQL advisory lock so concurrent SSE connects
   // for the same thread_id do not execute LangGraph twice.
   const lockClient = await pool.connect();
   let locked = false;
   try {
+    await lockClient.query("BEGIN");
     const lockRes = await lockClient.query<{ locked: boolean }>(
-      `SELECT pg_try_advisory_lock(hashtext($1)) AS locked`,
+      `SELECT pg_try_advisory_xact_lock(hashtext($1)) AS locked`,
       [threadId]
     );
     locked = Boolean(lockRes.rows[0]?.locked);
@@ -1035,6 +1031,7 @@ export async function runAuditPipelineWithEvents(
       return {};
     }
 
+    if (postLockStatus !== "PROCESSING") throw new Error("Batch is not active");
     // Run fresh PROCESSING batch through the Gate 1 interrupt.
     emit(
       makeEvent({
@@ -1095,7 +1092,7 @@ export async function runAuditPipelineWithEvents(
             type: "node_start",
             node: "deterministic_audit_node",
             title: "2. Menghitung potongan dan selisih",
-            message: "Memeriksa potongan admin, ongkir retur COD, berat paket, dan batas pajak Rp500 juta…",
+            message: `Pemeriksaan laporan mencakup ${data.plan?.join(", ")}.`,
           })
         );
       }
@@ -1201,7 +1198,7 @@ export async function runAuditPipelineWithEvents(
               payload: {
                 passed: false,
                 retry_count: data.retry_count ?? 1,
-                errors: data.verification_errors ?? [],
+                error_count: data.verification_errors?.length ?? 0,
               },
             })
           );
@@ -1268,12 +1265,9 @@ export async function runAuditPipelineWithEvents(
         payload: { batch_id: batchId, status: "WAITING_HITL" },
       })
     );
-  } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Terjadi kesalahan saat menjalankan alur agen SettleGuard.";
-    console.error("[runAuditPipelineWithEvents] Error:", error);
+  } catch {
+    const message = "Audit gagal. Periksa data lalu coba kembali.";
+    console.error("audit_failed", { threadId });
 
     await pool
       .query(
@@ -1292,13 +1286,49 @@ export async function runAuditPipelineWithEvents(
       })
     );
   } finally {
-    if (locked) {
-      await lockClient
-        .query(`SELECT pg_advisory_unlock(hashtext($1))`, [threadId])
-        .catch(() => undefined);
-    }
+    await lockClient.query("ROLLBACK").catch(() => undefined);
     lockClient.release();
   }
 
   return {};
+}
+
+const gateNodes = new Map<string, GateType>([
+  ["hitl_gate_1_dispute", "GATE_1_DISPUTE"],
+  ["hitl_gate_2_tax", "GATE_2_TAX_PMK37"],
+  ["hitl_gate_3_pricing", "GATE_3_SKU_PRICING"],
+]);
+
+// Only mirror committed decisions into the checkpoint. No financial writes here.
+export async function reconcileGates(threadId: string, owner: string | null) {
+  if (!owner) return false;
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    const lock = await client.query("SELECT pg_try_advisory_xact_lock(hashtext($1)) AS held", [threadId]);
+    if (!lock.rows[0].held) return false;
+    const decisions = await client.query(
+      `SELECT a.* FROM hitl_approvals a JOIN settlement_batches b ON b.id=a.batch_id
+       WHERE b.thread_id=$1 AND b.owner_hash=$2 AND a.thread_id=b.thread_id
+       AND b.status IN ('WAITING_HITL','COMPLETED') AND a.decision_hash IS NOT NULL
+       AND a.decision IN ('APPROVED','EDITED','REJECTED')`, [threadId, owner]);
+    const graph = getCompiledGraph();
+    const config = { configurable: { thread_id: threadId } };
+    let resumed = false;
+    for (let i = 0; i < decisions.rows.length; i++) {
+      const snapshot = await graph.getState(config);
+      const gate = gateNodes.get(snapshot.next?.[0]);
+      if (!gate || !snapshot.values?.verification_passed || snapshot.values.thread_id !== threadId) break;
+      const row = decisions.rows.find(r => r.gate_type === gate && r.batch_id === snapshot.values.batch_id &&
+        r.id === snapshot.values.approval_ids?.[gate]);
+      if (!row) break;
+      const { decision, final_payload, human_override_diff, reviewer_note } = row;
+      await graph.invoke(new Command({ resume: { decision, final_payload, human_override_diff, reviewer_note } }), config);
+      resumed = true;
+    }
+    return resumed;
+  } finally {
+    await client.query("ROLLBACK").catch(() => undefined);
+    client.release();
+  }
 }

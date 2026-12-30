@@ -1,3 +1,4 @@
+import { recordProviderResult } from "@/lib/tools/provenance";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { HumanMessage } from "@langchain/core/messages";
@@ -6,8 +7,8 @@ import { z } from "zod";
 import { SYNTHETIC_EVIDENCE_META } from "@/lib/demo/bundles";
 
 export const WeighingEvidenceZod = z.object({
-  weight_gram: z.number().int().positive(),
-  tracking_number: z.string(),
+  weight_gram: z.number().int().positive().max(1000000),
+  tracking_number: z.string().trim().min(1).max(128),
   confidence: z.number().min(0).max(1),
 });
 
@@ -33,13 +34,11 @@ function getMimeTypeForPath(filePath: string): string {
 }
 
 async function resolveImageDataUrl(imageUrl: string): Promise<string> {
-  if (imageUrl.startsWith("data:")) {
+  if (imageUrl.length <= 4_000_000 && /^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(imageUrl)) {
     return imageUrl;
   }
-  if (imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) {
-    return imageUrl;
-  }
-  if (imageUrl.startsWith("/demo/")) {
+
+  if (Object.hasOwn(SYNTHETIC_EVIDENCE_META, imageUrl)) {
     const publicDemoRoot = path.resolve(process.cwd(), "public", "demo");
     const fileName = path.basename(imageUrl);
     const resolved = path.resolve(publicDemoRoot, fileName);
@@ -57,19 +56,20 @@ function buildFallbackResult(
   imageUrl: string,
   fallbackMeta?: WeighingEvidenceFallbackMeta
 ): WeighingEvidenceResult {
-  const synthetic = SYNTHETIC_EVIDENCE_META[imageUrl];
+  const synthetic = Object.hasOwn(SYNTHETIC_EVIDENCE_META, imageUrl) ? SYNTHETIC_EVIDENCE_META[imageUrl] : undefined;
 
   if (
     fallbackMeta &&
     typeof fallbackMeta.actual_weight_gram === "number" &&
-    fallbackMeta.actual_weight_gram > 0
+    Number.isSafeInteger(fallbackMeta.actual_weight_gram) &&
+    fallbackMeta.actual_weight_gram <= 1_000_000 && fallbackMeta.actual_weight_gram > 0
   ) {
     return {
       weight_gram: Math.trunc(fallbackMeta.actual_weight_gram),
       tracking_number:
         (fallbackMeta.tracking_number ?? synthetic?.tracking_number ?? "").trim(),
       confidence:
-        typeof fallbackMeta.confidence === "number"
+        typeof fallbackMeta.confidence === "number" && Number.isFinite(fallbackMeta.confidence)
           ? Math.max(0, Math.min(1, fallbackMeta.confidence))
           : synthetic?.confidence ?? 0.95,
       source: "synthetic_fallback",
@@ -104,6 +104,14 @@ function buildFallbackResult(
 export async function extractWeighingEvidence(
   imageUrl: string,
   fallbackMeta?: WeighingEvidenceFallbackMeta
+) {
+  const result = await requestVisionEvidence(imageUrl, fallbackMeta);
+  return recordProviderResult("gemini_vision", result, result.source === "gemini_vision");
+}
+
+async function requestVisionEvidence(
+  imageUrl: string,
+  fallbackMeta?: WeighingEvidenceFallbackMeta
 ): Promise<WeighingEvidenceResult> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || !imageUrl?.trim()) {
@@ -136,7 +144,7 @@ export async function extractWeighingEvidence(
 
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const rawExtracted = await structuredModel.invoke([message]);
+        const rawExtracted = await structuredModel.invoke([message], { signal: AbortSignal.timeout(5000) });
         const parsed = WeighingEvidenceZod.safeParse(rawExtracted);
         if (!parsed.success) {
           throw new Error(
@@ -151,22 +159,16 @@ export async function extractWeighingEvidence(
           source: "gemini_vision",
           fallback_used: false,
         };
-      } catch (err) {
+      } catch {
         if (attempt === 0) {
           await new Promise((resolve) => setTimeout(resolve, 500));
           continue;
         }
-        console.warn(
-          "[vision-extractor] Gemini Vision failed after retry, using fallback:",
-          err instanceof Error ? err.message : String(err)
-        );
+        console.warn("[vision-extractor] Gemini Vision failed after retry, using fallback");
       }
     }
-  } catch (err) {
-    console.warn(
-      "[vision-extractor] Image read/Vision setup failed, using fallback:",
-      err instanceof Error ? err.message : String(err)
-    );
+  } catch {
+    console.warn("[vision-extractor] Image read/Vision setup failed, using fallback");
   }
 
   return buildFallbackResult(imageUrl, fallbackMeta);

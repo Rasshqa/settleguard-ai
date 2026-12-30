@@ -409,7 +409,7 @@ describe("Pure-JS pdf-lib generators & WinAnsi sanitizer", () => {
 describe("Neon PostgreSQL HITL resolution & idempotency integration", () => {
   beforeAll(async () => {
     if (!process.env.DATABASE_URL) {
-      throw new Error("DATABASE_URL must be set in .env.local for integration tests.");
+      throw new Error("DATABASE_URL must target a disposable loopback database for integration tests.");
     }
     await getPool().query("SELECT 1");
   }, 30_000);
@@ -422,10 +422,6 @@ describe("Neon PostgreSQL HITL resolution & idempotency integration", () => {
         [createdBatchIds, `${TEST_PREFIX}%`]
       );
     }
-    await pool.query(
-      `DELETE FROM settlement_batches WHERE store_name LIKE $1`,
-      [`${TEST_PREFIX}%`]
-    );
   }, 30_000);
 
   it("approves Gate 1, advances Gate 2 to ACTIVE_PENDING, replays duplicate Idempotency-Key safely, and rejects cross-gate key reuse", async () => {
@@ -820,7 +816,7 @@ async function seedGate3Batch(label: string) {
 describe("Neon PostgreSQL HITL Gate 3 SKU pricing & CSV download integration", () => {
   beforeAll(async () => {
     if (!process.env.DATABASE_URL) {
-      throw new Error("DATABASE_URL must be set in .env.local for integration tests.");
+      throw new Error("DATABASE_URL must target a disposable loopback database for integration tests.");
     }
     await getPool().query("SELECT 1");
   }, 30_000);
@@ -833,10 +829,6 @@ describe("Neon PostgreSQL HITL Gate 3 SKU pricing & CSV download integration", (
         [g3CreatedBatchIds, `${G3_TEST_PREFIX}%`]
       );
     }
-    await pool.query(
-      `DELETE FROM settlement_batches WHERE store_name LIKE $1`,
-      [`${G3_TEST_PREFIX}%`]
-    );
     await closePool();
   }, 30_000);
 

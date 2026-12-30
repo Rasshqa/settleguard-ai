@@ -610,7 +610,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const session = uploadSession(request);
+    const session = await uploadSession(request);
     const threadId = buildThreadId(presetType);
     const pool = getPool();
     const client = await pool.connect();

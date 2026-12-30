@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { getPool } from "@/lib/db/pool";
 import { NextRequest } from "next/server";
 
 export const sessionCookie = process.env.NODE_ENV === "production" ? "__Host-sg" : "sg";
@@ -13,9 +14,15 @@ export function requestOwner(request: Request) {
   return ownerHash(new NextRequest(request.url, { headers: request.headers }).cookies.get(sessionCookie)?.value);
 }
 
-export function uploadSession(request: Request) {
+export async function uploadSession(request: Request) {
   const existing = requestOwner(request);
-  if (existing) return { owner: existing };
+  // A well-formed token is reusable only after the server issued it for a batch.
+  if (existing) {
+    const issued = await getPool().query(
+      "SELECT 1 FROM settlement_batches WHERE owner_hash = $1 LIMIT 1", [existing]
+    );
+    if (issued.rowCount) return { owner: existing };
+  }
   const token = randomBytes(32).toString("hex");
   return { owner: ownerHash(token), token };
 }

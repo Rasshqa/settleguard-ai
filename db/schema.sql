@@ -144,3 +144,5 @@ ON CONFLICT (header_hash) DO NOTHING;
 
 -- Existing unowned batches stay inaccessible to browser sessions.
 ALTER TABLE settlement_batches ADD COLUMN IF NOT EXISTS owner_hash text;
+CREATE INDEX IF NOT EXISTS settlement_batches_owner_hash_idx
+  ON settlement_batches (owner_hash) WHERE owner_hash IS NOT NULL;

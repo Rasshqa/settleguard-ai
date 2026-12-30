@@ -71,3 +71,31 @@ it.each(["multipart/form-data", "application/json"])("blocks public non-presets 
   }));
   expect(result.status).toBe(403);
 });
+
+it("rotates an unknown cookie and keeps a session issued for an existing batch", async () => {
+  const launch = (cookie: string) => upload(new Request("http://localhost/api/v1/audits/upload", {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json", "x-real-ip": randomUUID() },
+    body: JSON.stringify({ use_demo: true, preset: "standard" }),
+  }));
+  const batches: string[] = [];
+  try {
+    const supplied = "sg=" + "a".repeat(64);
+    const first = await launch(supplied);
+    batches.push((await first.json()).batch_id);
+    const issued = first.headers.get("set-cookie")?.split(";")[0];
+    expect(issued).toMatch(/^sg=[a-f0-9]{64}$/);
+    expect(issued).not.toBe(supplied);
+    const second = await launch(issued!);
+    const { batch_id, thread_id } = await second.json();
+    batches.push(batch_id);
+    expect(second.headers.has("set-cookie")).toBe(false);
+    const context = { params: Promise.resolve({ threadId: thread_id }) };
+    for (const [cookie, status] of [[issued!, 200], [supplied, 404]] as const) {
+      const req = new Request("http://localhost/", { headers: { cookie } });
+      expect((await state(req, context)).status).toBe(status);
+    }
+  } finally {
+    await getPool().query("DELETE FROM settlement_batches WHERE id=ANY($1::uuid[])", [batches]);
+  }
+});

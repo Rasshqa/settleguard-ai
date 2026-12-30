@@ -1,0 +1,10 @@
+* @Rasshqa
+/src/lib/rules/ @arsa-sans
+/src/lib/audit/hash-chain.ts @arsa-sans
+/src/lib/upload/ @arsa-sans
+/src/lib/normalizer/ @arsa-sans
+/tests/audit-rules.test.ts @arsa-sans
+/tests/hash-chain.test.ts @arsa-sans
+/tests/upload-validation.test.ts @arsa-sans
+/src/components/ @Fagian-01
+/tests/workspace-helpers.test.ts @Fagian-01

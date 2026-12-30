@@ -118,7 +118,7 @@ export const SettleGuardState = Annotation.Root({
 
 ### Issue tracker
 
-Issues live as local markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+GitHub Issues is authoritative. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
@@ -127,3 +127,11 @@ Uses the five canonical triage roles (`needs-triage`, `needs-info`, `ready-for-a
 ### Domain docs
 
 Single-context repo with root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
+
+## Wajib untuk semua coding agent
+
+1. Identifikasi manusia yang dibantu dari pernyataannya (Rashqa, Arsa, Fagian). Bila belum jelas, tanyakan. Jangan simpulkan dari akun mesin.
+2. Baca README.md, AGENTS.md, README_IMPROVEMENT.md (spesifikasi utama), GLOSSARY.md, ADR terkait, docs/team/START_HERE.md dan docs/team/roles/<NAMA>.md. Cek status Git, branch, diff, PR dan GitHub Issues yang ditugaskan kepadanya.
+3. Kerjakan hanya tiket assignee tersebut. Bila tergantung owner lain, tandai BLOCKED pada issue, tautkan dependency dan beri tahu owner. Jangan ubah modul atau kontrak mereka secara sepihak.
+4. Sebelum coding jelaskan dalam Bahasa Indonesia tujuan, file, konsep yang harus dipahami, langkah dan acceptance criteria. Minta manusia mengarahkan dan meninjau perubahan. Manusia harus mampu menjelaskan kontribusinya.
+5. Gunakan fixture sintetis, uji perubahan kritis mulai dari tes gagal, catat hasil dan kontribusi AI di PR serta log tim. Dilarang push langsung ke main, auto-merge, mengakses database produksi atau deploy tanpa koordinasi Rashqa.

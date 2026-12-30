@@ -176,3 +176,7 @@ This project is released under the **MIT License**.
 ### AI-Assisted Development Disclosure
 
 In accordance with Tech League 2026 originality and transparency rules, core system architecture, domain modeling, financial rules, and integration decisions were directed by the SettleGuard AI team during the competition period, with AI coding assistants (such as Gemini/Claude-based tooling) used to accelerate scaffolding, test authoring, refactoring, and documentation review. All AI-assisted outputs were reviewed and verified by the team via automated typechecking, unit tests, and end-to-end smoke testing.
+
+## Onboarding tim SettleGuard
+
+Mulai di [START_HERE](docs/team/START_HERE.md), ikuti [setup lokal](CONTRIBUTING.md), lalu periksa [peta tugas](docs/team/TASK_MAP.md) dan [status implementasi](IMPROVEMENT_STATUS.md). [Roadmap](README_IMPROVEMENT.md) menjadi spesifikasi utama. Gunakan database uji lokal dan data sintetis saja untuk demo dan tes.

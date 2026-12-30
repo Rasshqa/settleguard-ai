@@ -1,0 +1,34 @@
+# Kontribusi tim
+
+Gunakan Git, gh CLI, Node 22, npm dan PostgreSQL lokal (CI memakai 17). Mulai dari clone baru tanpa .env.local atau koneksi produksi. Gunakan akun PostgreSQL lokal dengan izin membuat database uji.
+
+```bash
+git clone https://github.com/Rasshqa/settleguard-ai.git
+cd settleguard-ai
+git switch main
+git pull --ff-only
+npm ci
+createdb -h 127.0.0.1 sg_test
+export DATABASE_URL=postgresql://127.0.0.1:5432/sg_test
+export GEMINI_API_KEY='' BITESHIP_API_KEY=''
+npm run db:migrate
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm run dev
+```
+
+Bila sg_test sudah tersedia, pastikan database tersebut khusus pengujian dan lewati createdb. Gunakan autentikasi PostgreSQL lokal sesuai mesin. Ulangi export di setiap shell. Akses http://localhost:3000 dengan preset sintetis. Migrasi dan tes menulis data. Jangan gunakan data penjual atau kunci layanan asli.
+
+## Satu issue per branch
+
+Periksa git status dan [instruksi awal](docs/team/START_HERE.md). Pada checkout bersih, perbarui main dengan git pull --ff-only. Buat feat/<owner>/<nomor>-<slug> atau fix/<owner>/<nomor>-<slug>. Contoh untuk Arsa setelah memeriksa #3:
+
+```bash
+git switch -c feat/arsa/3-batas-idr
+npm test -- audit-rules
+git diff --check
+```
+
+Jalankan semua validasi di atas sebelum review. Stage hanya file tiket, periksa git diff --cached, commit dan git push -u origin HEAD. Buat Draft PR jika belum selesai. Gunakan Closes #nomor saat seluruh kriteria terpenuhi. Cantumkan AI, bagian yang dibantu, keputusan dan verifikasi manusia di PR dan [log](docs/team/AI_CONTRIBUTION_LOG.md). Sertakan bukti sintetis yang sudah disensor. Minta satu reviewer manusia selain author. Dilarang auto-merge, push langsung ke main dan deploy tanpa koordinasi Rashqa.

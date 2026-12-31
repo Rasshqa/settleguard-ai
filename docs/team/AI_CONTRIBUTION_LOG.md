@@ -15,7 +15,7 @@ Astra membatasi informasi prompt dan memeriksa kesesuaian resi Vision. Dua regre
 | #1 | Rashqa | Astra/Codex menginventarisasi baseline, menyusun spesifikasi, issue, panduan dan CI | [Laporan](../../IMPROVEMENT_REPORT.md) | Belum tercatat |
 | #2 | Rashqa | Astra/Codex mengadaptasi isolasi sesi lokal, membatasi preset dan menulis tes API | SSR dua sesi. Tes rotasi cookie gagal sebelum patch, lalu 5/5 tes isolasi lulus. Cleanup HITL dibatasi ke ID fixture. | Menunggu review |
 | #15 | Rashqa | Codex menyusun migrasi, kontrak retry per sesi, route dan tes PostgreSQL | Tiga regresi direproduksi sebelum patch. Kelima tes awal lulus setelah patch. | Menunggu review |
-| #3 | Arsa | Antigravity (Gemini) menandai komentar `ASSUMPTION (#3)` tanpa mengubah rumus dan menambahkan matriks batas independen (108 tes) di `tests/audit-rules.test.ts` | `npm test -- audit-rules` (108/108), `typecheck`, `lint` | Menunggu tinjauan manusia |
+| #3 | Arsa | Antigravity (Gemini) menandai komentar `ASSUMPTION (#3)` / `KNOWN GAP (#3)` tanpa mengubah rumus, menambahkan matriks batas independen termasuk batas presisi `Number.MAX_SAFE_INTEGER` (`it.fails` menegaskan hasil eksak) di `tests/audit-rules.test.ts` | `npm test -- audit-rules` (112/112, termasuk 2 `it.fails` terdokumentasi), `typecheck`, `lint` | Menunggu tinjauan manusia |
 
 Astra menambahkan pemeriksaan database sebelum Vitest memuat suite dan uji negatif pada CI. Review manusia masih menunggu.
 

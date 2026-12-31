@@ -118,6 +118,8 @@ function intCeilDiv(numerator: number, denominator: number): number {
  * Pure integer ceiling to the next multiple of step (e.g. Rp500).
  * ASSUMPTION (#3): negative amounts are clamped to 0 and fractional values are
  * truncated via Math.trunc instead of throwing; step <= 0 is clamped to 1.
+ * KNOWN GAP (#3 / follow-up): for step = 500 and safeAmount >= 9_007_199_254_740_499,
+ * `safeAmount + safeStep - 1` overflows Number.MAX_SAFE_INTEGER and rounds up by +Rp500.
  */
 export function roundUpToStep(amountIdr: number, step: number = PRICE_ROUNDING_STEP_IDR): number {
   const safeAmount = Math.max(0, Math.trunc(amountIdr));

@@ -594,9 +594,38 @@ describe("Issue #3: Independent IDR & SKU margin boundary matrix", () => {
       [1_000, 0, 1_000], // ASSUMPTION: step <= 0 clamped to 1
       [1_000, -100, 1_000], // ASSUMPTION: step <= 0 clamped to 1
       [1_000_000_001, 500, 1_000_000_500],
+      // Safe-integer intermediate sum boundary: 9_007_199_254_740_492 + 499 === Number.MAX_SAFE_INTEGER
+      [9_007_199_254_740_492, 500, 9_007_199_254_740_500],
+      [9_007_199_254_740_498, 500, 9_007_199_254_740_500],
     ])("roundUpToStep(%s, %s) === %s", (amountIdr, step, expected) => {
       expect(roundUpToStep(amountIdr, step)).toBe(expected);
     });
+
+    // KNOWN DEFECT on main (src/lib/rules/audit-rules.ts, roundUpToStep):
+    // For safe integers >= 9_007_199_254_740_499 with step = 500, `safeAmount + safeStep - 1`
+    // exceeds Number.MAX_SAFE_INTEGER (9_007_199_254_740_991), causing IEEE-754 rounding to
+    // 9_007_199_254_741_000 (+Rp500 above exact result). Formula is kept unchanged in #3;
+    // follow-up fix is needed (e.g. modulo/remainder arithmetic or BigInt guard).
+    it.fails(
+      "keeps exact result for safe integer 1 Rupiah below Rp500 multiple near MAX_SAFE_INTEGER",
+      () => {
+        expect(Number.isSafeInteger(9_007_199_254_740_499)).toBe(true);
+        expect(roundUpToStep(9_007_199_254_740_499, 500)).toBe(
+          9_007_199_254_740_500
+        );
+      }
+    );
+
+    it.fails(
+      "keeps exact result for safe integer divisible by 500 near MAX_SAFE_INTEGER",
+      () => {
+        expect(Number.isSafeInteger(9_007_199_254_740_500)).toBe(true);
+        expect(9_007_199_254_740_500 % 500).toBe(0);
+        expect(roundUpToStep(9_007_199_254_740_500, 500)).toBe(
+          9_007_199_254_740_500
+        );
+      }
+    );
   });
 
   describe("Rule 1 admin fee boundary matrix (±1, zero, negative, fractional, large)", () => {

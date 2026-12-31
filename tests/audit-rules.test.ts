@@ -20,9 +20,12 @@ import {
   PMK37_APPROACHING_THRESHOLD_IDR,
   PMK37_THRESHOLD_IDR,
   computeProjectedMarginBps,
+  computeRecommendedUnitPriceIdr,
   evaluateTaxThresholdRadar,
   formatMarginErosionRef,
+  roundUpToStep,
   runDeterministicAudit,
+  type AuditTransactionRow,
   type ShippingComparisonInput,
 } from "@/lib/rules/audit-rules";
 import { checkBiteshipRate, calculateLocalCourierRate } from "@/lib/tools/biteship";
@@ -572,5 +575,445 @@ describe("Schema-Drift deterministic fallback mapper & missing COGS flag", () =>
       poolSpy.mockRestore();
       if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
     }
+  });
+});
+
+describe("Issue #3: Independent IDR & SKU margin boundary matrix", () => {
+  describe("roundUpToStep matrix (Rp500 ceiling & edge inputs)", () => {
+    it.each([
+      // [amountIdr, step, expected]
+      [0, 500, 0],
+      [1, 500, 500],
+      [499, 500, 500],
+      [500, 500, 500],
+      [501, 500, 1_000],
+      [-1, 500, 0], // ASSUMPTION: negative clamped to 0
+      [-750, 500, 0], // ASSUMPTION: negative clamped to 0
+      [500.9, 500, 500], // ASSUMPTION: fractional truncated before ceiling
+      [501.1, 500, 1_000], // ASSUMPTION: fractional truncated before ceiling
+      [1_000, 0, 1_000], // ASSUMPTION: step <= 0 clamped to 1
+      [1_000, -100, 1_000], // ASSUMPTION: step <= 0 clamped to 1
+      [1_000_000_001, 500, 1_000_000_500],
+    ])("roundUpToStep(%s, %s) === %s", (amountIdr, step, expected) => {
+      expect(roundUpToStep(amountIdr, step)).toBe(expected);
+    });
+  });
+
+  describe("Rule 1 admin fee boundary matrix (±1, zero, negative, fractional, large)", () => {
+    it.each([
+      // [marketplace, gross, admin, expectedFound, expectedFee, expectedDiscrepancy]
+      ["shopee", 0, 0, false, 0, 0],
+      ["shopee", 0, 1, true, 0, 1],
+      ["shopee", 24, 0, false, 0, 0],
+      ["shopee", 25, 1, false, 1, 0],
+      ["shopee", 25, 2, true, 1, 1],
+      ["shopee", 26, 1, false, 1, 0],
+      ["shopee", 99_999, 3_999, false, 3_999, 0],
+      ["shopee", 99_999, 4_000, true, 3_999, 1],
+      ["shopee", 1_000_000_000, 40_000_000, false, 40_000_000, 0],
+      ["shopee", 1_000_000_000, 40_000_001, true, 40_000_000, 1],
+      ["shopee", 1_000_000_000, 80_000_000, true, 40_000_000, 40_000_000],
+      // ASSUMPTION: negative/fractional values are clamped/truncated
+      ["shopee", -100_000, 5_000, true, 0, 5_000],
+      ["shopee", 100_000, -5_000, false, 4_000, 0],
+      ["shopee", 100_024.9, 4_001, true, 4_000, 1],
+      ["tiktok_shop", 30, 0, false, 0, 0],
+      ["tiktok_shop", 30, 1, true, 0, 1],
+      ["tiktok_shop", 31, 1, false, 1, 0],
+      ["tiktok_shop", 1_000, 32, false, 32, 0],
+      ["tiktok_shop", 1_000, 33, true, 32, 1],
+      ["tiktok_shop", 1_000_000_000, 32_500_000, false, 32_500_000, 0],
+      ["tiktok_shop", 1_000_000_000, 65_000_000, true, 32_500_000, 32_500_000],
+    ] as const)(
+      "%s gross=%s admin=%s -> found=%s expected=%s diff=%s",
+      (marketplace, gross, admin, expectedFound, expectedFee, expectedDiscrepancy) => {
+        const tx = makeBaseTx({
+          marketplace,
+          gross_amount_idr: gross,
+          admin_fee_idr: admin,
+          cogs_idr: 0,
+        });
+        const result = runDeterministicAudit([tx], DEFAULT_STORE_CONTEXT, []);
+        const finding = result.findings.find(
+          (f) => f.finding_type === "ADMIN_DISCOUNT_MISSING"
+        );
+        expect(Boolean(finding)).toBe(expectedFound);
+        if (expectedFound) {
+          expect(finding?.expected_amount_idr).toBe(expectedFee);
+          expect(finding?.discrepancy_idr).toBe(expectedDiscrepancy);
+          expect(result.summary.admin_discount_leakage_idr).toBe(
+            expectedDiscrepancy
+          );
+        } else {
+          expect(result.summary.admin_discount_leakage_idr).toBe(0);
+        }
+      }
+    );
+  });
+
+  describe("Rule 2 COD return matrix & gross revenue assumption", () => {
+    it.each([
+      // [adminFee, shipping, expectedFound, expectedActual]
+      [0, 0, false, 0],
+      [1, 0, true, 1],
+      [0, 1, true, 1],
+      [50_000, 0, true, 50_000],
+      [0, 18_000, true, 18_000],
+      [-10_000, 15_000, true, 15_000], // ASSUMPTION: negative clamped to 0
+      [12_500.9, 9_500.9, true, 22_000], // ASSUMPTION: fractional truncated
+    ])(
+      "COD return admin=%s shipping=%s -> found=%s actual=%s",
+      (adminFee, shipping, expectedFound, expectedActual) => {
+        const tx = makeBaseTx({
+          is_cod_return: true,
+          gross_amount_idr: 500_000,
+          admin_fee_idr: adminFee,
+          shipping_charged_idr: shipping,
+        });
+        const result = runDeterministicAudit([tx], DEFAULT_STORE_CONTEXT, []);
+        const codFindings = result.findings.filter(
+          (f) => f.finding_type === "COD_RETURN_OVERCHARGE"
+        );
+        expect(codFindings.length === 1).toBe(expectedFound);
+        if (expectedFound) {
+          expect(codFindings[0]?.expected_amount_idr).toBe(0);
+          expect(codFindings[0]?.actual_amount_idr).toBe(expectedActual);
+          expect(codFindings[0]?.discrepancy_idr).toBe(expectedActual);
+        }
+        // ASSUMPTION (#3): COD return still adds to gross_revenue_idr & PMK 37/2025 YTD total
+        expect(result.summary.gross_revenue_idr).toBe(500_000);
+        expect(result.summary.ytd_total_revenue_idr).toBe(
+          DEFAULT_STORE_CONTEXT.ytd_prior_revenue_idr + 500_000
+        );
+        // COD return skips Rules 1, 3, and 5
+        expect(
+          result.findings.filter((f) => f.finding_type !== "COD_RETURN_OVERCHARGE")
+        ).toHaveLength(0);
+        expect(result.summary.eroded_sku_count).toBe(0);
+      }
+    );
+  });
+
+  describe("Rule 3 shipping boundary matrix & duplicate comparison keys", () => {
+    it.each([
+      // [shippingCharged, expectedShipping, expectedFound, expectedDiscrepancy]
+      [19_999, 20_000, false, 0],
+      [20_000, 20_000, false, 0],
+      [20_001, 20_000, true, 1],
+      [1, 0, true, 1],
+      [1, -5_000, true, 1], // ASSUMPTION: negative expected shipping clamped to 0
+    ])(
+      "shipping charged=%s expected=%s -> found=%s diff=%s",
+      (shippingCharged, expectedShipping, expectedFound, expectedDiscrepancy) => {
+        const tx = makeBaseTx({
+          tracking_number: "TRK-BND",
+          shipping_charged_idr: shippingCharged,
+        });
+        const comp: ShippingComparisonInput = {
+          tracking_number: "TRK-BND",
+          expected_shipping_idr: expectedShipping,
+          actual_weight_gram: 1000,
+          source: "local_fallback",
+        };
+        const result = runDeterministicAudit([tx], DEFAULT_STORE_CONTEXT, [comp]);
+        const finding = result.findings.find(
+          (f) => f.finding_type === "SHIPPING_DISCREPANCY"
+        );
+        expect(Boolean(finding)).toBe(expectedFound);
+        if (expectedFound) {
+          expect(finding?.discrepancy_idr).toBe(expectedDiscrepancy);
+          expect(result.summary.shipping_discrepancy_idr).toBe(
+            expectedDiscrepancy
+          );
+        }
+      }
+    );
+
+    it("prefers transaction_id match over tracking_number and overwrites duplicate tracking keys", () => {
+      const tx: AuditTransactionRow = {
+        ...makeBaseTx({
+          tracking_number: "TRK-DUP",
+          shipping_charged_idr: 30_000,
+        }),
+        id: "tx-priority-1",
+      };
+      const comps: ShippingComparisonInput[] = [
+        {
+          tracking_number: "TRK-DUP",
+          expected_shipping_idr: 10_000,
+          actual_weight_gram: 1000,
+          source: "local_fallback",
+        },
+        {
+          // ASSUMPTION (#3): later duplicate tracking_number overwrites earlier entry
+          tracking_number: "TRK-DUP",
+          expected_shipping_idr: 25_000,
+          actual_weight_gram: 1000,
+          source: "local_fallback",
+        },
+        {
+          transaction_id: "tx-priority-1",
+          expected_shipping_idr: 18_000,
+          actual_weight_gram: 1000,
+          source: "biteship_live",
+        },
+      ];
+      const byPriority = runDeterministicAudit([tx], DEFAULT_STORE_CONTEXT, comps);
+      const priorityFinding = byPriority.findings.find(
+        (f) => f.finding_type === "SHIPPING_DISCREPANCY"
+      );
+      expect(priorityFinding?.expected_amount_idr).toBe(18_000);
+      expect(priorityFinding?.discrepancy_idr).toBe(12_000);
+      expect(priorityFinding?.details.source).toBe("biteship_live");
+
+      const byDuplicate = runDeterministicAudit(
+        [tx],
+        DEFAULT_STORE_CONTEXT,
+        comps.slice(0, 2)
+      );
+      const dupFinding = byDuplicate.findings.find(
+        (f) => f.finding_type === "SHIPPING_DISCREPANCY"
+      );
+      expect(dupFinding?.expected_amount_idr).toBe(25_000);
+      expect(dupFinding?.discrepancy_idr).toBe(5_000);
+    });
+  });
+
+  describe("Rule 4 PMK 37/2025 full threshold matrix", () => {
+    it.each([
+      // [ytdPrior, batchGross, expectedTotal, expectedStatus, expectedPph22]
+      [0, 0, 0, "SAFE", 0],
+      [-100, 50, 50, "SAFE", 0], // ASSUMPTION: negative clamped to 0
+      [100, -50, 100, "SAFE", 0], // ASSUMPTION: negative clamped to 0
+      [399_999_999.9, 0.9, 399_999_999, "SAFE", 0], // ASSUMPTION: fractional truncated
+      [399_999_999, 0, 399_999_999, "SAFE", 0],
+      [400_000_000, 0, 400_000_000, "APPROACHING_THRESHOLD", 0],
+      [400_000_000, 1, 400_000_001, "APPROACHING_THRESHOLD", 0],
+      [499_999_999, 0, 499_999_999, "APPROACHING_THRESHOLD", 0],
+      [500_000_000, 0, 500_000_000, "APPROACHING_THRESHOLD", 0],
+      [500_000_000, 1, 500_000_001, "EXCEEDED_THRESHOLD", 0],
+      [500_000_000, 199, 500_000_199, "EXCEEDED_THRESHOLD", 0],
+      [500_000_000, 200, 500_000_200, "EXCEEDED_THRESHOLD", 1],
+      [500_000_000, 399, 500_000_399, "EXCEEDED_THRESHOLD", 1],
+      [500_000_000, 400, 500_000_400, "EXCEEDED_THRESHOLD", 2],
+      [1_000_000_000, 500_000_000, 1_500_000_000, "EXCEEDED_THRESHOLD", 5_000_000],
+      [
+        100_000_000_000,
+        200_000_000_000,
+        300_000_000_000,
+        "EXCEEDED_THRESHOLD",
+        1_497_500_000,
+      ],
+    ] as const)(
+      "prior=%s batch=%s -> total=%s status=%s pph22=%s",
+      (prior, batchGross, expectedTotal, expectedStatus, expectedPph22) => {
+        const radar = evaluateTaxThresholdRadar(prior, batchGross);
+        expect(radar.ytd_total_revenue_idr).toBe(expectedTotal);
+        expect(radar.tax_status).toBe(expectedStatus);
+        expect(radar.estimated_pph22_idr).toBe(expectedPph22);
+      }
+    );
+  });
+
+  describe("Rule 5 margin, pricing recommendation & SKU ambiguity matrix", () => {
+    it.each([
+      // [unitPrice, unitCogs, adminBps, unitShipping, expectedMarginBps]
+      [0, 50_000, 400, 0, 0], // ASSUMPTION: price <= 0 returns 0
+      [-100_000, 50_000, 400, 0, 0],
+      [100_000, 81_000, 400, 0, 1_500],
+      [100_000, 81_001, 400, 0, 1_499],
+      [100_000, 80_999, 400, 0, 1_500],
+      [100_000, 80_990, 400, 0, 1_501],
+      [100_000, 100_000, 400, 0, -400],
+      [100_000, 96_000, 400, 0, 0],
+      [100_000, 0, 400, 0, 9_600],
+      [100_000, 70_000, 400, 11_000, 1_500],
+      [100_000, 70_000, 400, 11_001, 1_499],
+      [100_000, 70_000.9, 400, 11_000.9, 1_500], // ASSUMPTION: fractional truncated
+    ])(
+      "computeProjectedMarginBps(%s, %s, %s, %s) === %s",
+      (price, cogs, adminBps, shipping, expected) => {
+        expect(computeProjectedMarginBps(price, cogs, adminBps, shipping)).toBe(
+          expected
+        );
+      }
+    );
+
+    it.each([
+      // [unitCogs, adminBps, unitShipping, targetMarginBps, expectedPrice]
+      [0, 400, 0, 1_500, 500], // ASSUMPTION: minimum Rp500
+      [-50_000, 400, 0, 1_500, 500], // ASSUMPTION: negative clamped to 0
+      [84_000, 400, 0, 1_500, 104_000],
+      [81_000, 400, 0, 1_500, 100_000],
+      [50_000, 400, 10_000, 1_500, 74_500],
+      [50_000, 400, 0, 9_600, 100_000], // divisor = 0 fallback
+      [50_000, 400, 0, 9_700, 100_000], // divisor < 0 fallback
+      [50_001, 400, 0, 9_600, 100_500], // divisor = 0 rounded up to Rp500
+      [0, 400, 0, 9_800, 500], // divisor < 0 + zero cost
+    ])(
+      "computeRecommendedUnitPriceIdr(%s, %s, %s, %s) === %s",
+      (cogs, adminBps, shipping, targetBps, expectedPrice) => {
+        const price = computeRecommendedUnitPriceIdr(
+          cogs,
+          adminBps,
+          shipping,
+          targetBps
+        );
+        expect(price).toBe(expectedPrice);
+        expect(price % 500).toBe(0);
+      }
+    );
+
+    it("enforces exact 1500 bps target boundary (±1 bps), zero-cost confidence, zero-gross skip, and quantity clamp", () => {
+      const atTarget = makeBaseTx({
+        sku_code: "SKU-EXACT-1500",
+        gross_amount_idr: 100_000,
+        cogs_idr: 81_000,
+        admin_fee_idr: 4_000,
+        shipping_charged_idr: 0,
+      });
+      const belowTarget = makeBaseTx({
+        order_id: "ORD-BELOW",
+        sku_code: "SKU-1499",
+        gross_amount_idr: 100_000,
+        cogs_idr: 81_001,
+        admin_fee_idr: 4_000,
+        shipping_charged_idr: 0,
+      });
+      const negativeMargin = makeBaseTx({
+        order_id: "ORD-NEG-MARGIN",
+        sku_code: "SKU-NEG",
+        gross_amount_idr: 100_000,
+        cogs_idr: 120_000,
+        admin_fee_idr: 4_000,
+        shipping_charged_idr: 10_000,
+        quantity: 0, // ASSUMPTION: quantity < 1 clamped to 1
+      });
+      const zeroGross = makeBaseTx({
+        order_id: "ORD-ZERO-GROSS",
+        sku_code: "SKU-FREE-SAMPLE",
+        gross_amount_idr: 0,
+        cogs_idr: 50_000,
+        admin_fee_idr: 0,
+        shipping_charged_idr: 10_000,
+      });
+      const zeroCogsEstimated = makeBaseTx({
+        order_id: "ORD-ZERO-COGS-EST",
+        sku_code: "SKU-ZERO-COGS-EST",
+        gross_amount_idr: 100_000,
+        cogs_idr: 0,
+        cogs_estimated: true,
+        admin_fee_idr: 4_000,
+        shipping_charged_idr: 90_000,
+      });
+      const zeroCogsKnown = makeBaseTx({
+        order_id: "ORD-ZERO-COGS-KNOWN",
+        sku_code: "SKU-ZERO-COGS-KNOWN",
+        gross_amount_idr: 100_000,
+        cogs_idr: 0,
+        cogs_estimated: false,
+        admin_fee_idr: 4_000,
+        shipping_charged_idr: 90_000,
+      });
+
+      const result = runDeterministicAudit(
+        [
+          atTarget,
+          belowTarget,
+          negativeMargin,
+          zeroGross,
+          zeroCogsEstimated,
+          zeroCogsKnown,
+        ],
+        DEFAULT_STORE_CONTEXT,
+        []
+      );
+
+      const erodedSkus = result.skuRecommendations.map((r) => r.sku_code);
+      expect(erodedSkus).not.toContain("SKU-EXACT-1500");
+      expect(erodedSkus).not.toContain("SKU-FREE-SAMPLE"); // ASSUMPTION: gross <= 0 skipped
+      expect(erodedSkus).toContain("SKU-1499");
+      expect(erodedSkus).toContain("SKU-NEG");
+
+      const negRec = result.skuRecommendations.find((r) => r.sku_code === "SKU-NEG");
+      expect(negRec?.current_margin_bps).toBe(-3_400);
+      expect(negRec?.total_quantity).toBe(1);
+
+      const estFinding = result.findings.find(
+        (f) =>
+          f.finding_type === "MARGIN_EROSION" &&
+          f.details.sku_code === "SKU-ZERO-COGS-EST"
+      );
+      const knownFinding = result.findings.find(
+        (f) =>
+          f.finding_type === "MARGIN_EROSION" &&
+          f.details.sku_code === "SKU-ZERO-COGS-KNOWN"
+      );
+      expect(estFinding?.confidence_score).toBe(0.85);
+      expect(knownFinding?.confidence_score).toBe(1.0);
+    });
+
+    it("documents duplicate order_id summing and ambiguous cross-marketplace SKU grouping", () => {
+      const dupOrder = makeBaseTx({
+        order_id: "ORD-DUP-001",
+        sku_code: "SKU-DUP",
+        gross_amount_idr: 100_000,
+        cogs_idr: 50_000,
+        admin_fee_idr: 8_000,
+      });
+      const dupResult = runDeterministicAudit(
+        [dupOrder, { ...dupOrder }],
+        DEFAULT_STORE_CONTEXT,
+        []
+      );
+      // ASSUMPTION (#3): no deduplication by order_id
+      expect(dupResult.summary.total_orders).toBe(2);
+      expect(dupResult.summary.gross_revenue_idr).toBe(200_000);
+      expect(dupResult.summary.admin_discount_leakage_idr).toBe(8_000);
+
+      const shopeeRow = makeBaseTx({
+        order_id: "ORD-CROSS-1",
+        marketplace: "shopee",
+        sku_code: "SKU-SHARED",
+        quantity: 1,
+        gross_amount_idr: 100_000,
+        cogs_idr: 90_000,
+        admin_fee_idr: 4_000,
+        shipping_charged_idr: 0,
+      });
+      const tiktokRow = makeBaseTx({
+        order_id: "ORD-CROSS-2",
+        marketplace: "tiktok_shop",
+        sku_code: "SKU-SHARED",
+        quantity: 1,
+        gross_amount_idr: 100_000,
+        cogs_idr: 90_000,
+        admin_fee_idr: 3_250,
+        shipping_charged_idr: 0,
+      });
+      const crossResult = runDeterministicAudit(
+        [shopeeRow, tiktokRow],
+        DEFAULT_STORE_CONTEXT,
+        []
+      );
+      expect(crossResult.skuRecommendations).toHaveLength(1);
+      const sharedRec = crossResult.skuRecommendations[0]!;
+      // ASSUMPTION (#3): first marketplace wins while expected admin bps is weighted
+      expect(sharedRec.marketplace).toBe("shopee");
+      expect(sharedRec.total_quantity).toBe(2);
+      expect(sharedRec.avg_admin_bps).toBe(363); // ceil((100k*400 + 100k*325) / 200k)
+      expect(sharedRec.current_margin_bps).toBe(637); // floor(12750 * 10000 / 200000)
+      expect(sharedRec.recommended_price_idr).toBe(111_000);
+      expect(sharedRec.projected_margin_bps).toBe(1_528);
+    });
+  });
+
+  describe("Non-finite input gap documentation", () => {
+    it("documents that NaN bypasses Math.trunc/Math.max clamping in pure functions", () => {
+      // ASSUMPTION (#3): callers must validate via Zod before calling pure helpers;
+      // NaN is not currently rejected or converted inside audit-rules.ts.
+      const radar = evaluateTaxThresholdRadar(Number.NaN, 100_000);
+      expect(Number.isNaN(radar.ytd_total_revenue_idr)).toBe(true);
+    });
   });
 });

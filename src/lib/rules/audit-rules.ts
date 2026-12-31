@@ -116,6 +116,8 @@ function intCeilDiv(numerator: number, denominator: number): number {
 
 /**
  * Pure integer ceiling to the next multiple of step (e.g. Rp500).
+ * ASSUMPTION (#3): negative amounts are clamped to 0 and fractional values are
+ * truncated via Math.trunc instead of throwing; step <= 0 is clamped to 1.
  */
 export function roundUpToStep(amountIdr: number, step: number = PRICE_ROUNDING_STEP_IDR): number {
   const safeAmount = Math.max(0, Math.trunc(amountIdr));
@@ -125,6 +127,7 @@ export function roundUpToStep(amountIdr: number, step: number = PRICE_ROUNDING_S
 
 /**
  * Pure integer basis-point net margin calculation (reusable by Gate 3 live preview).
+ * ASSUMPTION (#3): unitPriceIdr <= 0 returns 0 rather than a validation error.
  */
 export function computeProjectedMarginBps(
   unitPriceIdr: number,
@@ -155,6 +158,7 @@ export function computeRecommendedUnitPriceIdr(
   const adminBps = Math.max(0, Math.trunc(adminFeeBps));
   const targetBps = Math.max(0, Math.trunc(targetMarginBps));
 
+  // ASSUMPTION (#3): divisor <= 0 uses a 2x landed-cost fallback; safety cap is 50 steps.
   const divisor = 10000 - adminBps - targetBps;
   if (divisor <= 0) {
     // Degenerate target guard: return 2x landed cost rounded up to Rp500
@@ -186,6 +190,7 @@ export function computeRecommendedUnitPriceIdr(
 
 /**
  * Rule 4: PMK 37/2025 Tax Threshold Radar (integer Rupiah, PPh 22 = 0.5% = 50 bps).
+ * ASSUMPTION (#3): negative/fractional inputs are clamped to >= 0 and truncated via Math.trunc.
  */
 export function evaluateTaxThresholdRadar(
   ytdPriorRevenueIdr: number,
@@ -244,6 +249,7 @@ export function runDeterministicAudit(
 
   const shippingByTracking = new Map<string, ShippingComparisonInput>();
   const shippingByTxId = new Map<string, ShippingComparisonInput>();
+  // ASSUMPTION (#3): duplicate tracking_number/transaction_id entries silently overwrite earlier ones.
   for (const comp of shippingComparisons) {
     if (comp.tracking_number) {
       shippingByTracking.set(comp.tracking_number.trim(), comp);
@@ -263,7 +269,9 @@ export function runDeterministicAudit(
     storeContext.target_margin_bps ?? DEFAULT_TARGET_MARGIN_BPS
   );
 
+  // ASSUMPTION (#3): no deduplication by order_id or transaction id; duplicate rows are summed twice.
   for (const tx of transactions) {
+    // ASSUMPTION (#3): negative/fractional money values are clamped/truncated; quantity < 1 becomes 1.
     const gross = Math.max(0, Math.trunc(tx.gross_amount_idr));
     const cogs = Math.max(0, Math.trunc(tx.cogs_idr));
     const adminFee = Math.max(0, Math.trunc(tx.admin_fee_idr));
@@ -271,6 +279,8 @@ export function runDeterministicAudit(
     const qty = Math.max(1, Math.trunc(tx.quantity));
     const txId = tx.id ? String(tx.id) : null;
 
+    // ASSUMPTION (#3): COD returns (is_cod_return = true) are still counted in gross_revenue_idr
+    // and therefore in PMK 37/2025 ytd_total_revenue_idr, while skipping Rules 1, 3, and 5.
     gross_revenue_idr += gross;
 
     // Rule 2: COD Return Overcharge (expected admin = 0, expected shipping = 0)
@@ -373,6 +383,8 @@ export function runDeterministicAudit(
     }
 
     // Accumulate non-return transactions by SKU for Rule 5
+    // ASSUMPTION (#3): grouping uses sku_code only (ignores marketplace), so mixed-marketplace
+    // SKUs keep the first row's marketplace label while blending expected admin bps.
     const skuKey = tx.sku_code.trim();
     const existing = skuMap.get(skuKey);
     if (existing) {
@@ -407,6 +419,8 @@ export function runDeterministicAudit(
   // Rule 5: SKU Margin Erosion
   const skuRecommendations: SkuPriceRecommendation[] = [];
   for (const acc of skuMap.values()) {
+    // ASSUMPTION (#3): SKUs with zero gross revenue (e.g. free samples with cost) are skipped.
+    // cogs_idr = 0 with cogs_estimated = false is treated as true zero cost, not unknown cost.
     if (acc.gross_revenue_idr <= 0) continue;
     const netProfit =
       acc.gross_revenue_idr -
@@ -417,6 +431,8 @@ export function runDeterministicAudit(
       (netProfit * 10000) / acc.gross_revenue_idr
     );
 
+    // ASSUMPTION (#3): current_margin_bps uses actual admin fee, while recommended_price_idr
+    // and projected_margin_bps use weighted expected discounted admin bps.
     if (currentMarginBps < targetMarginBps) {
       const currentUnitPrice = Math.floor(
         acc.gross_revenue_idr / acc.total_quantity

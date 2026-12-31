@@ -1,3 +1,4 @@
+import { recordProviderResult } from "@/lib/tools/provenance";
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import type {
   AuditFinding,
@@ -38,12 +39,24 @@ export interface DraftActionPlansInput {
  */
 export async function draftActionPlansWithGemini(
   input: DraftActionPlansInput
+) {
+  let result: DraftAttemptResult;
+  try {
+    result = await requestDraftActionPlansWithGemini(input);
+  } catch {
+    result = { ok: false, source: "unavailable", reason: "Draft provider unavailable" };
+  }
+  return recordProviderResult("gemini_draft", result, result.source === "gemini_ai");
+}
+
+async function requestDraftActionPlansWithGemini(
+  input: DraftActionPlansInput
 ): Promise<DraftAttemptResult> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return {
       ok: false,
-      reason: "GEMINI_API_KEY is not configured",
+      reason: "Draft provider unavailable",
       source: "unavailable",
     };
   }
@@ -59,8 +72,8 @@ export async function draftActionPlansWithGemini(
   const structuredModel = model.withStructuredOutput(ActionPlanDraftsSchema);
 
   const groundTruth = {
-    batch: input.batch,
-    store_context: input.storeContext,
+    // Narrative drafting needs the marketplace and totals, never the seller profile.
+    marketplace: input.batch.marketplace,
     deterministic_summary: input.summary,
     pmk37_threshold_idr: PMK37_THRESHOLD_IDR,
     finding_counts: {
@@ -108,15 +121,14 @@ export async function draftActionPlansWithGemini(
     retrySection,
   ].join("\n");
 
-  let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const response = await structuredModel.invoke(prompt);
+      const response = await structuredModel.invoke(prompt, { signal: AbortSignal.timeout(5000) });
       const parsed = ActionPlanDraftsSchema.safeParse(response);
       if (!parsed.success) {
         return {
           ok: false,
-          reason: `Gemini structured output validation failed: ${parsed.error.message}`,
+          reason: "Invalid draft structure",
           source: "unavailable",
         };
       }
@@ -126,7 +138,6 @@ export async function draftActionPlansWithGemini(
         source: "gemini_ai",
       };
     } catch (error) {
-      lastError = error;
       if (attempt === 0 && isTransientError(error)) {
         await new Promise((resolve) => setTimeout(resolve, 600));
         continue;
@@ -137,10 +148,7 @@ export async function draftActionPlansWithGemini(
 
   return {
     ok: false,
-    reason:
-      lastError instanceof Error
-        ? lastError.message
-        : "Gemini drafting failed",
+    reason: "Gemini drafting failed",
     source: "unavailable",
   };
 }

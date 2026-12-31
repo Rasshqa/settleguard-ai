@@ -142,8 +142,22 @@ VALUES (
 )
 ON CONFLICT (header_hash) DO NOTHING;
 
+-- Bind a browser before its first retriable upload, even if the response is lost.
+CREATE TABLE IF NOT EXISTS upload_sessions (
+  owner_hash text PRIMARY KEY,
+  expires_at timestamptz NOT NULL DEFAULT now() + interval '15 minutes'
+);
+CREATE INDEX IF NOT EXISTS upload_sessions_expiry_idx ON upload_sessions (expires_at);
+
 -- Existing unowned batches stay inaccessible to browser sessions.
 ALTER TABLE settlement_batches ADD COLUMN IF NOT EXISTS owner_hash text;
+ALTER TABLE settlement_batches ADD COLUMN IF NOT EXISTS upload_key varchar(128);
+ALTER TABLE settlement_batches ADD COLUMN IF NOT EXISTS upload_fingerprint text;
+-- The audit can revise total_orders after normalization. Preserve the upload receipt.
+ALTER TABLE settlement_batches ADD COLUMN IF NOT EXISTS upload_total_orders integer;
+CREATE UNIQUE INDEX IF NOT EXISTS settlement_batches_owner_upload_key_idx
+  ON settlement_batches (owner_hash, upload_key) WHERE upload_key IS NOT NULL;
+
 CREATE INDEX IF NOT EXISTS settlement_batches_owner_hash_idx
   ON settlement_batches (owner_hash) WHERE owner_hash IS NOT NULL;
 ALTER TABLE hitl_approvals ADD COLUMN IF NOT EXISTS proposal_version integer NOT NULL DEFAULT 1;

@@ -16,10 +16,13 @@ export function requestOwner(request: Request) {
 
 export async function uploadSession(request: Request) {
   const existing = requestOwner(request);
-  // A well-formed token is reusable only after the server issued it for a batch.
+  // Only reuse a server-issued session, including a pending first upload.
   if (existing) {
     const issued = await getPool().query(
-      "SELECT 1 FROM settlement_batches WHERE owner_hash = $1 LIMIT 1", [existing]
+      `SELECT 1 FROM settlement_batches WHERE owner_hash = $1
+       UNION ALL
+       SELECT 1 FROM upload_sessions WHERE owner_hash = $1 AND expires_at > now()
+       LIMIT 1`, [existing]
     );
     if (issued.rowCount) return { owner: existing };
   }

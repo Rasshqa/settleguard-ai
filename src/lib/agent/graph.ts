@@ -975,17 +975,6 @@ export async function runAuditPipelineWithEvents(
     locked = Boolean(lockRes.rows[0]?.locked);
 
     if (!locked) {
-      emit(
-        makeEvent({
-          type: "node_start",
-          node: "concurrent_lock_wait",
-          title: "Pengecekan sedang berjalan",
-          message:
-            "Sesi pengecekan ini sedang diproses di jendela lain.",
-          badges: [{ label: "Berjalan", tone: "neutral" }],
-          payload: { batch_id: batchId, status },
-        })
-      );
       const latestRes = await pool.query(
         `SELECT id, status, total_orders, gross_revenue_idr, detected_leakage_idr
          FROM settlement_batches
@@ -1002,11 +991,15 @@ export async function runAuditPipelineWithEvents(
         await emitRestoredBatchState(pool, latestRow, emit);
         return {};
       }
+      if (latestStatus !== "PROCESSING") {
+        emit(makeEvent({ type: "error", message: "Pengecekan tidak dapat dilanjutkan." }));
+        return {};
+      }
       emit(
         makeEvent({
-          type: "done",
-          message:
-            "Audit sedang diproses oleh permintaan aktif lain. Silakan muat ulang sebentar lagi.",
+          type: "waiting",
+          node: "concurrent_lock_wait",
+          message: "Pengecekan masih berjalan di jendela lain. Menunggu hasil…",
           payload: { batch_id: batchId, status: latestStatus, lock_busy: true },
         })
       );

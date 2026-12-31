@@ -39,6 +39,7 @@ const STREAM_EVENT_TYPES: AgentSseEventType[] = [
   "verifier_check",
   "hitl_interrupt",
   "error",
+  "waiting",
   "done",
 ];
 
@@ -103,7 +104,7 @@ function mapAuditLogToEvent(entry: AuditLogEntry): AgentSseEvent {
     badges.push({ label: "Periksa Ulang", tone: "neutral" });
   } else if (entry.action_type === "NEURO_SYMBOLIC_VERIFIED") {
     type = "verifier_check";
-    title = "Angka terverifikasi (Selisih Rp0)";
+    title = payload.verifier_fallback ? "Draf lokal · Mode cadangan" : "Angka draf sesuai perhitungan";
     message =
       "Semua nominal pada draf surat cocok dengan hasil perhitungan asli.";
     badges.push({ label: "Selisih Rp0", tone: "lime" });
@@ -226,10 +227,14 @@ export function LiveAgentConsole({
     );
     eventSourceRef.current = es;
 
+    let waiting = false;
+    let retries = 0;
     const handleEvent = (raw: MessageEvent) => {
       try {
         const parsed = JSON.parse(raw.data) as AgentSseEvent;
-        setEvents((prev) => [...prev, parsed]);
+        if (eventSourceRef.current !== es) return;
+        waiting = parsed.type === "waiting";
+        setEvents((prev) => [...prev.filter(e => e.type !== "waiting"), parsed]);
 
         if (parsed.type === "hitl_interrupt") {
           hasCompletedLiveStreamRef.current = true;
@@ -273,6 +278,9 @@ export function LiveAgentConsole({
 
     es.onerror = () => {
       if (eventSourceRef.current === es) {
+        // A waiting stream deliberately ends. Let EventSource reconnect with backoff.
+        if (waiting && es.readyState === EventSource.CONNECTING && retries++ < 5) return;
+        if (waiting) setErrorMsg("Pengecekan belum selesai. Sambungkan kembali untuk melihat hasil.");
         closeStream();
         setConnectionState((prev) =>
           prev === "paused" || prev === "completed" || prev === "restored"
@@ -391,7 +399,7 @@ export function LiveAgentConsole({
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-lime px-4 text-xs font-bold text-ink transition-colors hover:bg-lime-hover disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime"
           >
             <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-            {connectionState === "streaming" ? "Menghitung..." : "Jalankan Ulang"}
+            {connectionState === "streaming" ? "Menghitung..." : "Sambungkan kembali"}
           </button>
         </div>
       </div>

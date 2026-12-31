@@ -1,4 +1,4 @@
-import { uploadSession, sessionCookie } from "@/lib/session";
+import { uploadSession, sessionCookie, browserCookies, merchantCookie, sessionHash, storeActor, storeScope } from "@/lib/session";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
@@ -184,7 +184,7 @@ function uploadFingerprint(input: unknown) {
 
 export async function POST(request: Request) {
   try {
-    const key = request.headers.get("Idempotency-Key");
+    let key = request.headers.get("Idempotency-Key");
     if (key !== null && !/^[\x21-\x7e]{1,128}$/.test(key)) {
       throw new UploadValidationError("Idempotency-Key harus berisi 1–128 karakter ASCII tanpa spasi.", 400);
     }
@@ -629,7 +629,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const session = await uploadSession(request);
+    const privateUpload = browserCookies(request).has(merchantCookie);
+    if (privateUpload && (!process.env.MERCHANT_ORIGIN || request.headers.get("origin") !== process.env.MERCHANT_ORIGIN)) {
+      return NextResponse.json({ error: "Asal permintaan tidak valid." }, { status: 403 });
+    }
+    const demo = privateUpload ? null : await uploadSession(request);
     const threadId = buildThreadId(presetType);
     const pool = getPool();
     const client = await pool.connect();
@@ -641,12 +645,21 @@ export async function POST(request: Request) {
     let batchId: string;
     try {
       await client.query("BEGIN");
+      const actor = privateUpload ? await storeActor(sessionHash(request), "prepare", client) : null;
+      if (privateUpload && !actor) throw new UploadValidationError("Akses toko ditolak.", 403);
+      const owner = actor ? storeScope(actor.store_id) : demo?.owner;
+      if (actor) {
+        storeContext = { ...storeContext, store_name: actor.name };
+        storedContext = { ...storedContext, store_name: actor.name };
+        // The shared store scope authorizes reads. Upload keys belong to the submitting member.
+        if (key) key = uploadFingerprint({ user: actor.user_id, key });
+      }
       const batchResult = await client.query<{ id: string }>(
         `INSERT INTO settlement_batches (
           thread_id, preset_type, store_name, marketplace, file_name,
           store_context, total_orders, gross_revenue_idr, detected_leakage_idr, status, owner_hash,
-          upload_key, upload_fingerprint, upload_total_orders
-        ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, 0, 'PROCESSING', $9, $10, $11, $12)
+          upload_key, upload_fingerprint, upload_total_orders, store_id
+        ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, 0, 'PROCESSING', $9, $10, $11, $12, $13)
         ON CONFLICT (owner_hash, upload_key) WHERE upload_key IS NOT NULL DO NOTHING
         RETURNING id`,
         [
@@ -658,10 +671,11 @@ export async function POST(request: Request) {
           JSON.stringify(storedContext),
           totalOrders,
           grossRevenueIdr,
-          session.owner,
+          owner,
           key,
           fingerprint,
           key ? totalOrders : null,
+          actor?.store_id ?? null,
         ]
       );
 
@@ -671,7 +685,7 @@ export async function POST(request: Request) {
           `SELECT id AS batch_id, thread_id, preset_type, upload_total_orders AS total_orders,
                   upload_fingerprint
            FROM settlement_batches WHERE owner_hash = $1 AND upload_key = $2 FOR SHARE`,
-          [session.owner, key]
+          [owner, key]
         );
         const original = prior.rows[0];
         if (!original || original.upload_fingerprint !== fingerprint) {
@@ -697,6 +711,7 @@ export async function POST(request: Request) {
         "DETERMINISTIC_TOOL",
         "BATCH_CREATED",
         {
+          ...(actor ? { merchant_user_id: actor.user_id } : {}),
           batch_id: batchId,
           thread_id: threadId,
           preset_type: presetType,
@@ -732,7 +747,7 @@ export async function POST(request: Request) {
         headers,
       }
     );
-    if (session.token) response.cookies.set(sessionCookie, session.token, {
+    if (demo?.token) response.cookies.set(sessionCookie, demo.token, {
       httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/",
     });
     return response;

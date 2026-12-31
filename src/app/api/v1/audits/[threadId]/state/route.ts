@@ -1,3 +1,4 @@
+import { requestOwner } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db/pool";
 import {
@@ -53,9 +54,9 @@ export async function GET(
               store_context, total_orders, gross_revenue_idr, detected_leakage_idr,
               status, created_at
        FROM settlement_batches
-       WHERE thread_id = $1
+       WHERE thread_id = $1 AND owner_hash = $2
        LIMIT 1`,
-      [threadId]
+      [threadId, requestOwner(_request)]
     );
 
     if (batchRes.rowCount === 0) {
@@ -284,8 +285,8 @@ export async function GET(
       sku_price_updates,
       audit_chain_summary,
     });
-  } catch (error) {
-    console.error("[GET /api/v1/audits/[threadId]/state] Unexpected error:", error);
+  } catch {
+    console.error("[GET /api/v1/audits/[threadId]/state] Unexpected error:");
     return NextResponse.json(
       { error: "Terjadi kesalahan internal saat memuat state batch." },
       { status: 500 }

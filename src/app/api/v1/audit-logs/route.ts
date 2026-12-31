@@ -1,3 +1,4 @@
+import { requestOwner } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getBatchAuditLogs } from "@/lib/audit/hash-chain";
@@ -25,8 +26,8 @@ export async function GET(request: Request) {
     const batchId = parsed.data;
     const pool = getPool();
     const batchCheck = await pool.query(
-      `SELECT id FROM settlement_batches WHERE id = $1 LIMIT 1`,
-      [batchId]
+      `SELECT id FROM settlement_batches WHERE id = $1 AND owner_hash = $2 LIMIT 1`,
+      [batchId, requestOwner(request)]
     );
 
     if (batchCheck.rowCount === 0) {
@@ -49,8 +50,8 @@ export async function GET(request: Request) {
       entries,
       summary,
     });
-  } catch (error) {
-    console.error("[GET /api/v1/audit-logs] Unexpected error:", error);
+  } catch {
+    console.error("[GET /api/v1/audit-logs] Unexpected error:");
     return NextResponse.json(
       { error: "Terjadi kesalahan internal saat memuat Audit Chain." },
       { status: 500 }

@@ -933,16 +933,17 @@ async function emitRestoredBatchState(
  */
 export async function runAuditPipelineWithEvents(
   threadId: string,
-  emit: (event: AgentSseEvent) => void
+  emit: (event: AgentSseEvent) => void,
+  owner: string
 ): Promise<{ notFound?: boolean }> {
   const pool = getPool();
   const batchRes = await pool.query(
     `SELECT id, thread_id, preset_type, marketplace, file_name, status,
             total_orders, gross_revenue_idr, detected_leakage_idr
      FROM settlement_batches
-     WHERE thread_id = $1
+     WHERE thread_id = $1 AND owner_hash = $2
      LIMIT 1`,
-    [threadId]
+    [threadId, owner]
   );
 
   if (batchRes.rowCount === 0) {

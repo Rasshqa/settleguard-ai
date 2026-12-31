@@ -2,6 +2,7 @@ import { uploadSession, sessionCookie } from "@/lib/session";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
+import { canonicalJson } from "@/lib/hitl/canonical";
 import { appendAuditChainLog } from "@/lib/audit/hash-chain";
 import { z } from "zod";
 import { getPool } from "@/lib/db/pool";
@@ -177,8 +178,17 @@ function parseOptionalJsonStoreContext(raw: FormDataEntryValue | null): StoreCon
   return mergeStoreContext(result.data);
 }
 
+function uploadFingerprint(input: unknown) {
+  return crypto.createHash("sha256").update(canonicalJson(input)).digest("hex");
+}
+
 export async function POST(request: Request) {
   try {
+    const key = request.headers.get("Idempotency-Key");
+    if (key !== null && !/^[\x21-\x7e]{1,128}$/.test(key)) {
+      throw new UploadValidationError("Idempotency-Key harus berisi 1–128 karakter ASCII tanpa spasi.", 400);
+    }
+
     const contentLengthHeader = request.headers.get("content-length");
     if (contentLengthHeader) {
       const declaredBytes = Number.parseInt(contentLengthHeader, 10);
@@ -204,6 +214,7 @@ export async function POST(request: Request) {
     );
     if (!local && !contentType.includes("application/json")) return denied();
 
+    let fingerprint: string | null = null;
     let presetType: PresetType = "custom";
     let fileName = "upload.csv";
     let marketplace: Marketplace = "mixed";
@@ -249,6 +260,7 @@ export async function POST(request: Request) {
         }
 
         const customPayload = parsedCustom.data;
+        if (key) fingerprint = uploadFingerprint(customPayload);
         const mergedCtx = mergeStoreContext(customPayload.store_context);
         storeContext = {
           ...mergedCtx,
@@ -431,6 +443,7 @@ export async function POST(request: Request) {
 
         storeContext = mergeStoreContext(parsed.data.store_context);
         presetType = parsed.data.preset;
+        if (key) fingerprint = uploadFingerprint(parsed.data);
 
         if (presetType === "standard") {
           fileName = "demo-standard.csv";
@@ -544,6 +557,12 @@ export async function POST(request: Request) {
       }
 
       fileName = fileEntry.name;
+      if (key) {
+        fingerprint = uploadFingerprint({
+          fileName, storeContext, evidenceImages,
+          fileDigest: crypto.createHash("sha256").update(fileBuffer).digest("hex"),
+        });
+      }
       presetType = "custom";
       totalOrders = parsedSheet.rows.length;
 
@@ -615,14 +634,20 @@ export async function POST(request: Request) {
     const pool = getPool();
     const client = await pool.connect();
 
+    const headers = {
+      "X-RateLimit-Limit": String(rate.limit),
+      "X-RateLimit-Remaining": String(rate.remaining),
+    };
     let batchId: string;
     try {
       await client.query("BEGIN");
       const batchResult = await client.query<{ id: string }>(
         `INSERT INTO settlement_batches (
           thread_id, preset_type, store_name, marketplace, file_name,
-          store_context, total_orders, gross_revenue_idr, detected_leakage_idr, status, owner_hash
-        ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, 0, 'PROCESSING', $9)
+          store_context, total_orders, gross_revenue_idr, detected_leakage_idr, status, owner_hash,
+          upload_key, upload_fingerprint, upload_total_orders
+        ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, 0, 'PROCESSING', $9, $10, $11, $12)
+        ON CONFLICT (owner_hash, upload_key) WHERE upload_key IS NOT NULL DO NOTHING
         RETURNING id`,
         [
           threadId,
@@ -634,8 +659,32 @@ export async function POST(request: Request) {
           totalOrders,
           grossRevenueIdr,
           session.owner,
+          key,
+          fingerprint,
+          key ? totalOrders : null,
         ]
       );
+
+      if (!batchResult.rowCount) {
+        // A separate statement sees the winning commit under READ COMMITTED.
+        const prior = await client.query(
+          `SELECT id AS batch_id, thread_id, preset_type, upload_total_orders AS total_orders,
+                  upload_fingerprint
+           FROM settlement_batches WHERE owner_hash = $1 AND upload_key = $2 FOR SHARE`,
+          [session.owner, key]
+        );
+        const original = prior.rows[0];
+        if (!original || original.upload_fingerprint !== fingerprint) {
+          throw new UploadValidationError("Idempotency-Key sudah dipakai untuk unggahan lain.", 409);
+        }
+        await client.query("COMMIT");
+        return NextResponse.json({
+          batch_id: original.batch_id,
+          thread_id: original.thread_id,
+          preset_type: original.preset_type,
+          total_orders: original.total_orders,
+        }, { status: 200, headers });
+      }
 
       batchId = batchResult.rows[0].id;
 
@@ -680,10 +729,7 @@ export async function POST(request: Request) {
       },
       {
         status: 201,
-        headers: {
-          "X-RateLimit-Limit": String(rate.limit),
-          "X-RateLimit-Remaining": String(rate.remaining),
-        },
+        headers,
       }
     );
     if (session.token) response.cookies.set(sessionCookie, session.token, {

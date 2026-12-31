@@ -1,3 +1,4 @@
+import { recordProviderResult } from "@/lib/tools/provenance";
 export interface BiteshipRateResult {
   expected_shipping_idr: number;
   billed_weight_kg: number;
@@ -155,6 +156,16 @@ export async function checkBiteshipRate(
   destination: string,
   weightGram: number,
   courier: string
+) {
+  const result = await requestShippingRate(origin, destination, weightGram, courier);
+  return recordProviderResult("biteship", result, result.source === "biteship_live");
+}
+
+async function requestShippingRate(
+  origin: string,
+  destination: string,
+  weightGram: number,
+  courier: string
 ): Promise<BiteshipRateResult> {
   const localFallback = calculateLocalCourierRate(
     origin,
@@ -164,20 +175,23 @@ export async function checkBiteshipRate(
   );
 
   const apiKey = process.env.BITESHIP_API_KEY?.trim();
-  if (!apiKey) {
+  if (!apiKey || !Number.isSafeInteger(weightGram) || weightGram < 1 || weightGram > 1_000_000 ||
+      !/^(jne|j&t|jnt|sicepat|scp|anteraja|antar)$/i.test(courier.trim())) {
     return localFallback;
   }
 
   const originPostal =
-    CITY_POSTAL_CODES[origin.trim().toLowerCase()] ?? 16111;
+    CITY_POSTAL_CODES[origin.trim().toLowerCase()];
   const destPostal =
-    CITY_POSTAL_CODES[destination.trim().toLowerCase()] ?? 10110;
+    CITY_POSTAL_CODES[destination.trim().toLowerCase()];
+  if (!Number.isInteger(originPostal) || !Number.isInteger(destPostal)) return localFallback;
   const courierCode = normalizeCourierKey(courier);
   const safeWeightGram = Math.max(1, Math.trunc(weightGram));
 
   try {
     const response = await fetch(BITESHIP_RATES_URL, {
       method: "POST",
+      redirect: "error",
       headers: {
         Authorization: apiKey,
         "Content-Type": "application/json",
@@ -203,13 +217,13 @@ export async function checkBiteshipRate(
     }
 
     const data = (await response.json()) as BiteshipApiResponse;
-    if (!data?.pricing || !Array.isArray(data.pricing) || data.pricing.length === 0) {
+    if (data?.success !== true || !data.pricing || !Array.isArray(data.pricing) || data.pricing.length === 0) {
       return localFallback;
     }
 
     const validPrices = data.pricing
       .map((item) =>
-        typeof item.price === "number" && Number.isFinite(item.price) && item.price > 0
+        item?.courier_code === courierCode && typeof item.price === "number" && Number.isSafeInteger(item.price) && item.price > 0 && item.price <= 1e11
           ? Math.trunc(item.price)
           : null
       )
@@ -228,11 +242,8 @@ export async function checkBiteshipRate(
       origin_city: origin,
       destination_city: destination,
     };
-  } catch (err) {
-    console.warn(
-      "[biteship] Live rate lookup failed/timed out, using local_fallback:",
-      err instanceof Error ? err.message : String(err)
-    );
+  } catch {
+    console.warn("[biteship] Live rate lookup failed/timed out, using local_fallback");
     return localFallback;
   }
 }

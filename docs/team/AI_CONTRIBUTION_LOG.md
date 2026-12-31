@@ -1,5 +1,13 @@
 # Log kontribusi AI
 
+## #6 · Rashqa
+
+Astra/Codex mengadaptasi validasi provider lokal, menambahkan metadata korelasi dan menulis delapan tes stub. Semua delapan gagal sebelum patch. Setelah memperbaiki dependensi build browser, 86/86 tes, lint, typecheck dan build lulus. Review manusia belum tercatat.
+
+Astra membatasi informasi prompt dan memeriksa kesesuaian resi Vision. Dua regresi gagal sebelum patch. Review manusia masih menunggu.
+
+## Daftar kontribusi
+
 | Issue | Manusia penanggung jawab | Bantuan AI | Bukti | Review manusia |
 |---|---|---|---|---|
 | #26 | Rashqa | Astra memperbarui dependensi, menguji checkpoint lintas versi dan memeriksa hasil audit | [Bukti dan batasan](DEPENDENCIES.md) | Belum tercatat |

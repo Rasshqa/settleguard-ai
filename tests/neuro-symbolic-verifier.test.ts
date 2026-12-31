@@ -439,3 +439,20 @@ describe("Neuro-Symbolic Verifier (Two-Layer Rp0 Tolerance)", () => {
     expect(finalCheck.passed).toBe(true);
   });
 });
+
+it.each(["USD 10", "Rp1", "Diskon 99%", "Semua bebas pajak", "Tidak ada temuan",
+  "TRX-FAKE Rp38.000.000", "Denda wajib", "2023-01-01", "Pesanan fiktif"])(
+  "never publishes unsupported text %s", async claim => {
+    const fixture = buildStandardAuditFixture();
+    const drafts = buildVerifiedDeterministicDrafts(fixture.batch, fixture.storeContext,
+      fixture.summary, fixture.findings, fixture.skuRecommendations);
+    drafts.dispute_draft.narrative_text = claim;
+    drafts.dispute_draft.regulation_refs = [];
+    const result = await runVerificationLoop({ ...fixture,
+      draftFn: async () => ({ ok: true, source: "gemini_ai", drafts }),
+    });
+    expect(result.verifier_fallback).toBe(true);
+    expect(result.attempts).toBe(3);
+    expect(result.drafts.dispute_draft.narrative_text).not.toBe(claim);
+  }
+);

@@ -1,3 +1,5 @@
+import { canonicalJson } from "@/lib/hitl/canonical";
+export { canonicalJson } from "@/lib/hitl/canonical";
 import crypto from "node:crypto";
 import type { PoolClient } from "pg";
 import { getPool } from "@/lib/db/pool";
@@ -7,6 +9,7 @@ export const GENESIS_HASH = "GENESIS";
 
 export interface AuditChainVerificationResult {
   valid: boolean;
+  incomplete?: boolean;
   batch_id: string;
   checked_count: number;
   broken_at_seq: number | null;
@@ -23,41 +26,6 @@ export class SettlementBatchNotFoundError extends Error {
     this.name = "SettlementBatchNotFoundError";
     this.batchId = batchId;
   }
-}
-
-export function canonicalJson(value: unknown): string {
-  if (value === null || value === undefined) {
-    return "null";
-  }
-
-  if (value instanceof Date) {
-    return JSON.stringify(value.toISOString());
-  }
-
-  if (Array.isArray(value)) {
-    const items = value.map((item) =>
-      item === undefined ? "null" : canonicalJson(item)
-    );
-    return `[${items.join(",")}]`;
-  }
-
-  if (typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    const keys = Object.keys(record).sort();
-    const parts: string[] = [];
-
-    for (const key of keys) {
-      const propValue = record[key];
-      if (propValue === undefined) {
-        continue;
-      }
-      parts.push(`${JSON.stringify(key)}:${canonicalJson(propValue)}`);
-    }
-
-    return `{${parts.join(",")}}`;
-  }
-
-  return JSON.stringify(value);
 }
 
 export function computeAuditHash(
@@ -106,7 +74,7 @@ async function appendWithClient(
 ): Promise<AuditLogEntry> {
   // Serialize concurrent appends strictly per Settlement Batch.
   const lockRes = await client.query(
-    `SELECT id FROM settlement_batches WHERE id = $1 FOR UPDATE`,
+    `SELECT id, audit_count, audit_head FROM settlement_batches WHERE id = $1 FOR UPDATE`,
     [batchId]
   );
 
@@ -128,6 +96,10 @@ async function appendWithClient(
     | undefined;
   const batchSeq = prev ? Number(prev.batch_seq) + 1 : 1;
   const prevHash = prev ? String(prev.curr_hash) : GENESIS_HASH;
+  const head = lockRes.rows[0];
+  if (head.audit_count !== batchSeq - 1 || head.audit_head !== prevHash) {
+    throw new Error("Audit tail mismatch");
+  }
   const serializedPayload = canonicalJson(payload);
   const normalizedPayload = JSON.parse(serializedPayload) as Record<
     string,
@@ -158,6 +130,8 @@ async function appendWithClient(
     ]
   );
 
+  await client.query("UPDATE settlement_batches SET audit_count=$2, audit_head=$3 WHERE id=$1",
+    [batchId, batchSeq, currHash]);
   return mapAuditLogRow(insertRes.rows[0] as Record<string, unknown>);
 }
 
@@ -211,7 +185,13 @@ export async function getBatchAuditLogs(
 export async function verifyAuditChain(
   batchId: string
 ): Promise<AuditChainVerificationResult> {
-  const entries = await getBatchAuditLogs(batchId);
+  // One snapshot for the expected tail and entries, even during concurrent appends.
+  const snapshot = await getPool().query(
+    `SELECT b.audit_count, b.audit_head, l.* FROM settlement_batches b
+     LEFT JOIN audit_logs l ON l.batch_id=b.id WHERE b.id=$1 ORDER BY l.batch_seq`, [batchId]);
+  if (!snapshot.rowCount) throw new SettlementBatchNotFoundError(batchId);
+  const head = snapshot.rows[0];
+  const entries = snapshot.rows.filter(row => row.batch_seq !== null).map(mapAuditLogRow);
   let expectedPrevHash = GENESIS_HASH;
   let expectedSeq = 1;
 
@@ -264,6 +244,13 @@ export async function verifyAuditChain(
     expectedSeq += 1;
   }
 
+  if (head.audit_count !== entries.length || head.audit_head !== expectedPrevHash) {
+    return {
+      valid: false, incomplete: head.audit_count > entries.length, batch_id: batchId,
+      checked_count: entries.length, broken_at_seq: expectedSeq,
+      reason: "Jumlah atau hash akhir berbeda dari catatan batch.",
+    };
+  }
   return {
     valid: true,
     batch_id: batchId,

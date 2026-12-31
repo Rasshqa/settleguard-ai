@@ -328,6 +328,25 @@ export function verifyDraftsTwoLayer(
   };
 }
 
+/** Free prose cannot establish that an amount belongs to the named record.
+ * Only accept the reviewed text for this run, or a neutral instruction that
+ * will be expanded server-side from the same verified records. */
+export const reviewInstruction = "Periksa rincian perhitungan sebelum menyetujui.";
+
+export function checkGrounding(drafts: ActionPlanDrafts, expected: ActionPlanDrafts) {
+  for (const key of ["dispute_draft", "tax_draft", "pricing_draft"] as const) {
+    const actual = drafts[key];
+    const reference = expected[key];
+    const exact = actual.title === reference.title &&
+      actual.narrative_text === reference.narrative_text &&
+      JSON.stringify(actual.regulation_refs) === JSON.stringify(reference.regulation_refs);
+    const neutral = actual.title === key && actual.narrative_text === reviewInstruction &&
+      actual.regulation_refs.length === 0;
+    if (!exact && !neutral) return false;
+  }
+  return true;
+}
+
 /**
  * Generates pre-audited deterministic Indonesian drafts for all 3 HITL Gates.
  * Every monetary literal comes strictly from the deterministic whitelist,
@@ -352,27 +371,28 @@ export function buildVerifiedDeterministicDrafts(
 
   const disputeNarrative = [
     `Dispute Pack ini disiapkan untuk ${storeContext.store_name} (Settlement Batch ${batch.file_name}, ${summary.total_orders} pesanan, omzet bruto ${formatRupiah(summary.gross_revenue_idr)}).`,
-    `Audit deterministik menemukan total kebocoran pendapatan sebesar ${formatRupiah(summary.total_leakage_idr)} yang terdiri atas:`,
+    `Simulasi menemukan potensi selisih sebesar ${formatRupiah(summary.total_leakage_idr)} yang terdiri atas:`,
     `(1) diskon biaya admin ${PERMEN_UMKM_REF} yang belum diterapkan pada ${adminCount} pesanan sebesar ${formatRupiah(summary.admin_discount_leakage_idr)};`,
     `(2) biaya retur COD berlebih pada ${codCount} pesanan sebesar ${formatRupiah(summary.cod_return_leakage_idr)}; serta`,
     `(3) selisih ongkos kirim berdasarkan ${SHIPPING_FORENSICS_REF} pada ${shippingCount} pesanan sebesar ${formatRupiah(summary.shipping_discrepancy_idr)}.`,
-    `Seluruh angka di atas dihitung dalam bilangan bulat Rupiah tanpa estimasi mengambang dan siap diajukan ke marketplace.`,
+    `Periksa kelayakan diskon, ketentuan retur, serta tarif dan bukti pengiriman sebelum mengajukan klaim.`,
   ].join(" ");
 
   const taxStatusLabel =
     summary.tax_status === "EXCEEDED_THRESHOLD"
-      ? "EXCEEDED_THRESHOLD (melebihi ambang bebas pajak)"
+      ? "EXCEEDED_THRESHOLD (melebihi ambang simulasi)"
       : summary.tax_status === "APPROACHING_THRESHOLD"
-        ? "APPROACHING_THRESHOLD (mendekati ambang bebas pajak)"
-        : "SAFE (masih aman di bawah ambang bebas pajak)";
+        ? "APPROACHING_THRESHOLD (mendekati ambang simulasi)"
+        : "SAFE (masih aman di bawah ambang simulasi)";
 
   const taxNarrative = [
-    `Tax Declaration ${PMK37_REF} untuk ${storeContext.store_name} (NPWP fiktif: ${storeContext.fictional_npwp}, pemilik: ${storeContext.owner_name}, alamat: ${storeContext.address}).`,
+    "Simulasi internal, bukan penetapan kewajiban pajak.",
+    `Perhitungan berdasarkan asumsi ${PMK37_REF}.`,
     `Omzet tahun berjalan sebelum batch ini tercatat ${formatRupiah(summary.ytd_prior_revenue_idr)}, ditambah omzet bruto batch ini sebesar ${formatRupiah(summary.gross_revenue_idr)}, sehingga total omzet YTD mencapai ${formatRupiah(summary.ytd_total_revenue_idr)}.`,
-    `Dibandingkan batas bebas pajak ${formatRupiah(PMK37_THRESHOLD_IDR)} (zona kewaspadaan ${formatRupiah(PMK37_APPROACHING_THRESHOLD_IDR)}), status Tax Threshold Radar saat ini adalah ${taxStatusLabel}.`,
+    `Dibandingkan ambang simulasi ${formatRupiah(PMK37_THRESHOLD_IDR)} (zona kewaspadaan ${formatRupiah(PMK37_APPROACHING_THRESHOLD_IDR)}), status Tax Threshold Radar saat ini adalah ${taxStatusLabel}.`,
     summary.estimated_pph22_idr > 0
       ? `Estimasi PPh 22 dengan tarif 0,5% atas kelebihan omzet di atas ${formatRupiah(PMK37_THRESHOLD_IDR)} adalah ${formatRupiah(summary.estimated_pph22_idr)}.`
-      : `Estimasi PPh 22 terutang untuk batch ini adalah ${formatRupiah(0)} karena omzet kumulatif belum melewati ${formatRupiah(PMK37_THRESHOLD_IDR)}.`,
+      : `Simulasi menghasilkan ${formatRupiah(0)} setelah pembulatan. Periksa syarat pemungutan secara terpisah.`,
   ].join(" ");
 
   const skuItems: Gate3SkuStructuredItem[] = skuRecommendations.map((rec) => ({
@@ -387,7 +407,7 @@ export function buildVerifiedDeterministicDrafts(
   const targetMarginLabel = formatBpsPercent(storeContext.target_margin_bps);
   const pricingNarrative =
     skuItems.length === 0
-      ? `Seluruh SKU pada Settlement Batch ${batch.file_name} berada di atas lantai target margin ${targetMarginLabel}. Tidak diperlukan SKU Price Update.`
+      ? `Tidak ada SKU yang terdeteksi di bawah target margin ${targetMarginLabel}. Tidak diperlukan SKU Price Update.`
       : [
           `Ditemukan ${summary.eroded_sku_count} SKU dengan margin bersih di bawah target ${targetMarginLabel} (lantai standar 15%).`,
           `Rekomendasi SKU Price Update dibulatkan ke atas ke kelipatan ${formatRupiah(PRICE_ROUNDING_STEP_IDR)} untuk memulihkan profitabilitas:`,
@@ -492,9 +512,12 @@ export async function runVerificationLoop(params: {
       params.skuRecommendations
     );
 
-    if (check.passed) {
+    const grounded = buildVerifiedDeterministicDrafts(params.batch, params.storeContext,
+      params.summary, params.findings, params.skuRecommendations);
+    if (!checkGrounding(attemptResult.drafts, grounded)) check.errors.push("Unsupported narrative");
+    if (check.passed && !check.errors.length) {
       return {
-        drafts: attemptResult.drafts,
+        drafts: grounded,
         verification_passed: true,
         verifier_fallback: false,
         retry_count: retryCount,

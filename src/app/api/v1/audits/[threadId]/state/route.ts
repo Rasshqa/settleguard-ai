@@ -1,4 +1,5 @@
 import { requestOwner } from "@/lib/session";
+import { reviewFields } from "@/lib/hitl/proposal";
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db/pool";
 import {
@@ -86,7 +87,7 @@ export async function GET(
 
     const [txRes, findingsRes, hitlRes, skuRes, logRes] = await Promise.all([
       pool.query(
-        `SELECT id, batch_id, marketplace, order_id, sku_code, tx_date, quantity,
+        `SELECT id, batch_id, marketplace, order_id, sku_code, tx_date::text, quantity,
                 gross_amount_idr, cogs_idr, cogs_estimated, admin_fee_idr,
                 shipping_charged_idr, net_payout_idr, is_cod_return,
                 tracking_number, courier, origin_city, destination_city,
@@ -106,7 +107,7 @@ export async function GET(
         [batch.id]
       ),
       pool.query(
-        `SELECT id, batch_id, thread_id, gate_type, idempotency_key,
+        `SELECT id, batch_id, thread_id, gate_type, proposal_version, idempotency_key,
                 proposed_payload, final_payload, human_override_diff,
                 decision, reviewer_note, generated_artifact_url,
                 resolved_at, created_at
@@ -189,6 +190,7 @@ export async function GET(
       batch_id: String(h.batch_id),
       thread_id: String(h.thread_id),
       gate_type: h.gate_type,
+      ...reviewFields(h),
       idempotency_key: h.idempotency_key ? String(h.idempotency_key) : null,
       proposed_payload:
         h.proposed_payload && typeof h.proposed_payload === "object"

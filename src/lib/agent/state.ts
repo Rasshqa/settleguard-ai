@@ -18,10 +18,10 @@ export const Gate1DisputeDraftSchema = z.object({
     shipping_discrepancy_idr: z.number().int().min(0),
     total_orders: z.number().int().min(0),
     gross_revenue_idr: z.number().int().min(0),
-  }),
+  }).strict(),
   narrative_text: z.string().min(1),
   regulation_refs: z.array(z.string()).default([]),
-});
+}).strict();
 export type Gate1DisputeDraft = z.infer<typeof Gate1DisputeDraftSchema>;
 
 export const Gate2TaxDraftSchema = z.object({
@@ -33,10 +33,10 @@ export const Gate2TaxDraftSchema = z.object({
     threshold_idr: z.number().int().min(0),
     estimated_pph22_idr: z.number().int().min(0),
     tax_status: TaxStatusSchema,
-  }),
+  }).strict(),
   narrative_text: z.string().min(1),
   regulation_refs: z.array(z.string()).default([]),
-});
+}).strict();
 export type Gate2TaxDraft = z.infer<typeof Gate2TaxDraftSchema>;
 
 export const Gate3SkuStructuredItemSchema = z.object({
@@ -46,7 +46,7 @@ export const Gate3SkuStructuredItemSchema = z.object({
   current_margin_bps: z.number().int(),
   recommended_price_idr: z.number().int().min(0),
   projected_margin_bps: z.number().int(),
-});
+}).strict();
 export type Gate3SkuStructuredItem = z.infer<
   typeof Gate3SkuStructuredItemSchema
 >;
@@ -56,17 +56,17 @@ export const Gate3PricingDraftSchema = z.object({
   structured_numbers: z.object({
     eroded_sku_count: z.number().int().min(0),
     sku_items: z.array(Gate3SkuStructuredItemSchema),
-  }),
+  }).strict(),
   narrative_text: z.string().min(1),
   regulation_refs: z.array(z.string()).default([]),
-});
+}).strict();
 export type Gate3PricingDraft = z.infer<typeof Gate3PricingDraftSchema>;
 
 export const ActionPlanDraftsSchema = z.object({
   dispute_draft: Gate1DisputeDraftSchema,
   tax_draft: Gate2TaxDraftSchema,
   pricing_draft: Gate3PricingDraftSchema,
-});
+}).strict();
 export type ActionPlanDrafts = z.infer<typeof ActionPlanDraftsSchema>;
 
 export interface HitlDecisionState {
@@ -107,6 +107,7 @@ export const SettleGuardState = Annotation.Root({
     reducer: (_prev, next) => next,
     default: () => "mixed",
   }),
+  plan: Annotation<string[]>,
   schema_mapping: Annotation<Record<string, string>>({
     reducer: (_prev, next) => next,
     default: () => ({}),

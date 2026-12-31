@@ -1,3 +1,4 @@
+import { appendAuditChainLog } from "./hash-chain";
 import { getPool } from "@/lib/db/pool";
 import type { AuditFinding, DeterministicSummary } from "@/lib/domain/types";
 import type { AuditFindingInput } from "@/lib/rules/audit-rules";
@@ -26,6 +27,9 @@ export async function persistAuditResults(
 
   try {
     await client.query("BEGIN");
+    const locked = await client.query(
+      "SELECT id FROM settlement_batches WHERE id=$1 AND status='PROCESSING' FOR UPDATE", [batchId]);
+    if (!locked.rowCount) throw new Error("Batch no longer processing");
     await client.query(`DELETE FROM audit_findings WHERE batch_id = $1`, [
       batchId,
     ]);
@@ -87,6 +91,8 @@ export async function persistAuditResults(
       ]
     );
 
+    await appendAuditChainLog(batchId, "DETERMINISTIC_TOOL", "DETERMINISTIC_AUDIT_COMPLETED",
+      { ...summary, finding_count: persisted.length, rules: "sg-idr-v1" }, client);
     await client.query("COMMIT");
     return persisted;
   } catch (error) {

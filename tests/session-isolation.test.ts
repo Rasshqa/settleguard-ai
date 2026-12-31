@@ -45,7 +45,7 @@ it.each(["standard", "schema_drift"])("isolates %s across the API", async preset
       const key = randomUUID();
       const send = (session: string) =>
         resolve(new Request(url, { method: "POST", headers: { cookie: session, "Idempotency-Key": key },
-          body: JSON.stringify({ decision: "APPROVED" }),
+          body: JSON.stringify({ decision: "APPROVED", proposal_hash: gate.proposal_hash, proposal_version: gate.proposal_version }),
         }), { params });
       expect((await send(other)).status).toBe(404);
       expect((await send(cookie)).status).toBe(200);

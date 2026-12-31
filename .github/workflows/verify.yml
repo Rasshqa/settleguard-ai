@@ -28,6 +28,15 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Check test database guard
+        run: |
+          for url in '' 'postgresql://127.0.0.1/other' 'postgresql://example.invalid/sg_test' 'postgresql://localhost/sg_test?ssl=true'; do
+            if DATABASE_URL="$url" npm test -- workspace-helpers > "$RUNNER_TEMP/guard.log" 2>&1; then
+              echo "Vitest accepted an unsafe database setting"
+              exit 1
+            fi
+            grep -q 'Vitest requires an explicit loopback' "$RUNNER_TEMP/guard.log"
+          done
       - run: npm run db:migrate
       - run: npm run typecheck
       - run: npm run lint

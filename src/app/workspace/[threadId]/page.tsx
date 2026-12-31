@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { ownerHash, sessionCookie } from "@/lib/session";
 import { notFound } from "next/navigation";
 import {
   WorkspaceShell,
@@ -39,9 +41,9 @@ export default async function WorkspaceBatchPage(context: {
             store_context, total_orders, gross_revenue_idr, detected_leakage_idr,
             status, created_at
      FROM settlement_batches
-     WHERE thread_id = $1
+     WHERE thread_id = $1 AND owner_hash = $2
      LIMIT 1`,
-    [threadId]
+    [threadId, ownerHash((await cookies()).get(sessionCookie)?.value)]
   );
 
   if (batchRes.rowCount === 0) {

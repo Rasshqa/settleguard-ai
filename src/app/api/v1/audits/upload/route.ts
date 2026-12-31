@@ -1,3 +1,4 @@
+import { uploadSession, sessionCookie } from "@/lib/session";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
@@ -194,6 +195,15 @@ export async function POST(request: Request) {
 
     const contentType = (request.headers.get("content-type") ?? "").toLowerCase();
 
+    // Custom inputs are for an explicitly enabled local development database only.
+    const local = process.env.NODE_ENV === "development" &&
+      process.env.SG_LOCAL_IMPORT === "1" &&
+      ["127.0.0.1", "localhost"].includes(new URL(process.env.DATABASE_URL || "postgresql://invalid").hostname);
+    const denied = () => NextResponse.json(
+      { error: "Demo publik hanya menerima preset standar atau schema drift." }, { status: 403 }
+    );
+    if (!local && !contentType.includes("application/json")) return denied();
+
     let presetType: PresetType = "custom";
     let fileName = "upload.csv";
     let marketplace: Marketplace = "mixed";
@@ -211,6 +221,15 @@ export async function POST(request: Request) {
         body = await request.json();
       } catch {
         throw new UploadValidationError("Body JSON tidak valid.", 400);
+      }
+
+      if (!local) {
+        const data = body as Record<string, unknown> | null;
+        if (data?.use_demo !== true || (data.preset !== "standard" && data.preset !== "schema_drift")) {
+          return denied();
+        }
+        // The workspace may send optional profile fields. Discard all client overrides.
+        body = { use_demo: true, preset: data.preset };
       }
 
       const isCustomDemo =
@@ -591,6 +610,7 @@ export async function POST(request: Request) {
       );
     }
 
+    const session = await uploadSession(request);
     const threadId = buildThreadId(presetType);
     const pool = getPool();
     const client = await pool.connect();
@@ -601,8 +621,8 @@ export async function POST(request: Request) {
       const batchResult = await client.query<{ id: string }>(
         `INSERT INTO settlement_batches (
           thread_id, preset_type, store_name, marketplace, file_name,
-          store_context, total_orders, gross_revenue_idr, detected_leakage_idr, status
-        ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, 0, 'PROCESSING')
+          store_context, total_orders, gross_revenue_idr, detected_leakage_idr, status, owner_hash
+        ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, 0, 'PROCESSING', $9)
         RETURNING id`,
         [
           threadId,
@@ -613,6 +633,7 @@ export async function POST(request: Request) {
           JSON.stringify(storedContext),
           totalOrders,
           grossRevenueIdr,
+          session.owner,
         ]
       );
 
@@ -650,7 +671,7 @@ export async function POST(request: Request) {
       client.release();
     }
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         batch_id: batchId,
         thread_id: threadId,
@@ -665,6 +686,10 @@ export async function POST(request: Request) {
         },
       }
     );
+    if (session.token) response.cookies.set(sessionCookie, session.token, {
+      httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/",
+    });
+    return response;
   } catch (error) {
     if (error instanceof UploadValidationError) {
       return NextResponse.json(
@@ -672,7 +697,7 @@ export async function POST(request: Request) {
         { status: error.statusCode }
       );
     }
-    console.error("[POST /api/v1/audits/upload] Unexpected error:", error);
+    console.error("[POST /api/v1/audits/upload] Unexpected error:");
     return NextResponse.json(
       { error: "Terjadi kesalahan internal saat memproses unggahan." },
       { status: 500 }

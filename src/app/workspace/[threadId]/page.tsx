@@ -1,3 +1,6 @@
+import { cookies } from "next/headers";
+import { ownerHash, sessionCookie } from "@/lib/session";
+import { reviewFields } from "@/lib/hitl/proposal";
 import { notFound } from "next/navigation";
 import {
   WorkspaceShell,
@@ -39,9 +42,9 @@ export default async function WorkspaceBatchPage(context: {
             store_context, total_orders, gross_revenue_idr, detected_leakage_idr,
             status, created_at
      FROM settlement_batches
-     WHERE thread_id = $1
+     WHERE thread_id = $1 AND owner_hash = $2
      LIMIT 1`,
-    [threadId]
+    [threadId, ownerHash((await cookies()).get(sessionCookie)?.value)]
   );
 
   if (batchRes.rowCount === 0) {
@@ -79,7 +82,7 @@ export default async function WorkspaceBatchPage(context: {
 
   const [txRes, findingsRes, hitlRes, skuUpdatesRes] = await Promise.all([
     pool.query(
-      `SELECT id, batch_id, marketplace, order_id, sku_code, tx_date, quantity,
+      `SELECT id, batch_id, marketplace, order_id, sku_code, tx_date::text, quantity,
               gross_amount_idr, cogs_idr, cogs_estimated, admin_fee_idr,
               shipping_charged_idr, net_payout_idr, is_cod_return,
               tracking_number, courier, origin_city, destination_city,
@@ -99,7 +102,7 @@ export default async function WorkspaceBatchPage(context: {
       [batchRow.id]
     ),
     pool.query(
-      `SELECT id, batch_id, thread_id, gate_type, idempotency_key,
+      `SELECT id, batch_id, thread_id, gate_type, proposal_version, idempotency_key,
               proposed_payload, final_payload, human_override_diff,
               decision, reviewer_note, generated_artifact_url,
               resolved_at, created_at
@@ -176,7 +179,8 @@ export default async function WorkspaceBatchPage(context: {
     batch_id: String(row.batch_id),
     thread_id: String(row.thread_id),
     gate_type: row.gate_type as GateType,
-    idempotency_key: row.idempotency_key ? String(row.idempotency_key) : null,
+    ...reviewFields(row),
+      idempotency_key: row.idempotency_key ? String(row.idempotency_key) : null,
     proposed_payload:
       row.proposed_payload && typeof row.proposed_payload === "object"
         ? (row.proposed_payload as Record<string, unknown>)

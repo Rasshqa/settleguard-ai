@@ -204,6 +204,8 @@ export const DeterministicSummarySchema = z.object({
 export type DeterministicSummary = z.infer<typeof DeterministicSummarySchema>;
 
 export const HitlApprovalSchema = z.object({
+  proposal_hash: z.string().optional(),
+  proposal_version: z.number().optional(),
   id: z.string().uuid(),
   batch_id: z.string().uuid(),
   thread_id: z.string(),

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import dotenv from "dotenv";
+import "./test-db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closePool, getPool } from "@/lib/db/pool";
 import {
@@ -10,7 +10,7 @@ import {
   verifyAuditChain,
 } from "@/lib/audit/hash-chain";
 
-dotenv.config({ path: ".env.local" });
+
 
 const TEST_PREFIX = "[TEST-HASH-CHAIN]";
 const createdBatchIds: string[] = [];
@@ -111,7 +111,7 @@ describe("Pure hash-chain helpers", () => {
 describe("Neon PostgreSQL per-batch Audit Chain integration", () => {
   beforeAll(async () => {
     if (!process.env.DATABASE_URL) {
-      throw new Error("DATABASE_URL must be set in .env.local for integration tests.");
+      throw new Error("DATABASE_URL must be set explicitly for integration tests.");
     }
     // Warm up Neon serverless connection so cold start does not trigger per-test timeouts.
     await getPool().query("SELECT 1");
@@ -125,10 +125,6 @@ describe("Neon PostgreSQL per-batch Audit Chain integration", () => {
         [createdBatchIds, `${TEST_PREFIX}%`]
       );
     }
-    await pool.query(
-      `DELETE FROM settlement_batches WHERE store_name LIKE $1`,
-      [`${TEST_PREFIX}%`]
-    );
     await closePool();
   }, 30_000);
 
@@ -307,4 +303,18 @@ describe("Neon PostgreSQL per-batch Audit Chain integration", () => {
       broken_at_seq: null,
     });
   }, 60_000);
+});
+
+it("reports truncation even when the remaining prefix is internally consistent", async () => {
+  const id = await createSyntheticBatch("truncated");
+  try {
+    await appendAuditChainLog(id, "AGENT_NODE", "ONE", {});
+    await appendAuditChainLog(id, "AGENT_NODE", "TWO", {});
+    await getPool().query("DELETE FROM audit_logs WHERE batch_id=$1 AND batch_seq=2", [id]);
+    expect(await verifyAuditChain(id)).toMatchObject({ valid: false, incomplete: true, broken_at_seq: 2 });
+    await expect(appendAuditChainLog(id, "AGENT_NODE", "THREE", {})).rejects.toThrow("tail mismatch");
+  } finally {
+    await getPool().query("DELETE FROM settlement_batches WHERE id=$1", [id]);
+    await closePool();
+  }
 });

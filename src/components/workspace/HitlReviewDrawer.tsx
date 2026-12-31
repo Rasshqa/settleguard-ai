@@ -1,4 +1,5 @@
 "use client";
+import { canonicalJson, revisionContent } from "@/lib/hitl/canonical";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -526,7 +527,21 @@ export function HitlReviewDrawer({
       }
     }
 
+    const { proposal_hash, proposal_version } = activeApproval;
+    if (!proposal_hash || !proposal_version) {
+      setErrorState({ message: "Draf belum lengkap.", fix: "Muat ulang halaman." });
+      return;
+    }
+    let revision_hash: string | undefined;
+    if (editedPayload) {
+      if (!window.confirm("Setujui perubahan versi " + (proposal_version + 1) +
+        "? Periksa kembali nilai yang Anda ubah. Keputusan ini akan dicatat dan langkah ini akan ditutup.")) return;
+      const content = canonicalJson(revisionContent(proposal_hash, proposal_version, editedPayload));
+      const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
+      revision_hash = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+    }
     const requestBody = {
+      proposal_hash, proposal_version, revision_hash,
       decision,
       ...(editedPayload ? { edited_payload: editedPayload } : {}),
       ...(reviewerNote.trim() ? { reviewer_note: reviewerNote.trim() } : {}),
@@ -546,7 +561,7 @@ export function HitlReviewDrawer({
       };
     }
 
-    // Optimistic snapshot update so the checklist and badge respond immediately.
+    // Apply the computed next state only after the server commits.
     const snapshot = localApprovals;
     const gateIdx = GATE_ORDER.indexOf(activeApproval.gate_type);
     const nextGateType =
@@ -572,7 +587,7 @@ export function HitlReviewDrawer({
       return item;
     });
 
-    applyLocalApprovals(optimisticNext);
+
     setSubmittingDecision(decision);
     setSuccessMsg("Menyimpan keputusan Anda...");
 
@@ -852,6 +867,16 @@ export function HitlReviewDrawer({
               </div>
 
               <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+                <div className="space-y-1 text-sm">
+                  <strong>Draf versi {activeApproval.proposal_version} · {String(activePayload.rule_version ?? "Versi lama")}</strong>
+                  <p>{activeApproval.gate_type === "GATE_3_SKU_PRICING"
+                    ? "Persetujuan menyimpan harga dalam laporan ini dan membuka CSV. Harga di toko tidak berubah otomatis."
+                    : activeApproval.gate_type === "GATE_2_TAX_PMK37"
+                      ? "Persetujuan membuka PDF simulasi pajak. Perubahan identitas disimpan untuk laporan ini. Tidak ada pelaporan otomatis."
+                      : "Persetujuan membuka PDF rincian klaim. Periksa ketentuan diskon, retur dan ongkir sebelum mengirimnya sendiri."}</p>
+                  <p>Menolak melewati tindakan ini. Keputusan dicatat dan tidak dapat diubah.</p>
+                  {asObject(activePayload.verifier_status).fallback_used === true && <p>Mode cadangan · Draf dibuat dari perhitungan lokal.</p>}
+                </div>
                 <AnimatePresence initial={false}>
                   {errorState && (
                     <m.div
@@ -1396,9 +1421,9 @@ export function HitlReviewDrawer({
                 <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-charcoal">
                   <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    Terverifikasi · Selisih Rp0
+                    Simulasi IDR
                   </span>
-                  <span className="text-muted">Dicocokkan dengan angka asli</span>
+                  <span className="text-muted">Periksa bukti dan syarat</span>
                 </div>
 
                 {canActOnGate && (

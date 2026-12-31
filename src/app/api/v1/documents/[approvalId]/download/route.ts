@@ -1,3 +1,5 @@
+import { digest } from "@/lib/hitl/proposal";
+import { requestOwner } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db/pool";
 import {
@@ -55,7 +57,10 @@ export async function GET(
   try {
     const pool = getPool();
     const res = await pool.query(
-      `SELECT a.id, a.batch_id, a.thread_id, a.gate_type, a.idempotency_key,
+      `SELECT a.id, a.batch_id, a.thread_id, a.gate_type, a.idempotency_key, a.decision_hash,
+              (SELECT payload->>'execution_hash' FROM audit_logs
+               WHERE batch_id=a.batch_id AND actor='HUMAN_USER' AND payload->>'approval_id'=a.id::text
+               ORDER BY batch_seq DESC LIMIT 1) AS execution_hash,
               a.proposed_payload, a.final_payload, a.human_override_diff,
               a.decision, a.reviewer_note, a.generated_artifact_url,
               a.resolved_at, a.created_at,
@@ -63,9 +68,9 @@ export async function GET(
               b.total_orders, b.gross_revenue_idr, b.detected_leakage_idr
        FROM hitl_approvals a
        INNER JOIN settlement_batches b ON b.id = a.batch_id
-       WHERE a.id = $1
+       WHERE a.id = $1 AND b.owner_hash = $2
        LIMIT 1`,
-      [approvalId]
+      [approvalId, requestOwner(_request)]
     );
 
     if ((res.rowCount ?? 0) === 0) {
@@ -79,9 +84,8 @@ export async function GET(
     const decision = String(row.decision) as HitlDecision;
 
     if (
-      decision === "QUEUED_PENDING" ||
-      decision === "ACTIVE_PENDING" ||
-      decision === "REJECTED"
+      !["APPROVED", "EDITED"].includes(decision) || !row.decision_hash ||
+      !isObject(row.final_payload) || row.execution_hash !== digest(row.final_payload)
     ) {
       return NextResponse.json(
         {
@@ -122,6 +126,13 @@ export async function GET(
         created_at: toIsoString(s.created_at),
       }));
 
+      const approved = row.final_payload.approved_sku_updates;
+      const bySku = new Map(skuRows.map(item => [item.sku_code, item]));
+      if (!Array.isArray(approved) || approved.length !== skuRows.length ||
+          approved.some(item => !isObject(item) || !Object.entries(item).every(([key, value]) =>
+            bySku.get(String(item.sku_code))?.[key as keyof SkuPriceUpdate] === value))) {
+        return NextResponse.json({ error: "Harga tidak sesuai persetujuan." }, { status: 409 });
+      }
       const csvBody = generateSkuPriceUpdatesCsv(skuRows);
       const filename = `settleguard-sku-prices-${shortId}.csv`;
 
@@ -157,7 +168,10 @@ export async function GET(
       created_at: toIsoString(row.created_at),
     };
 
-    const storeContext = stripIngestContext(row.store_context);
+    const storeContext = stripIngestContext({
+      ...stripIngestContext(row.store_context),
+      ...(isObject(row.final_payload.store_profile) ? row.final_payload.store_profile : {}),
+    });
     const batchMeta = {
       id: String(row.batch_id),
       thread_id: String(row.thread_id),
@@ -221,8 +235,8 @@ export async function GET(
         "Cache-Control": "no-store",
       },
     });
-  } catch (error) {
-    console.error("[API] Document download error:", error);
+  } catch {
+    console.error("[API] Document download error:");
     return NextResponse.json(
       { error: "Gagal membuat dokumen PDF." },
       { status: 500 }

@@ -1,6 +1,6 @@
-import { Command } from "@langchain/langgraph";
-import { getCompiledGraph } from "@/lib/agent/graph";
-import type { HitlDecisionState } from "@/lib/agent/state";
+import { digest, reviewFields } from "./proposal";
+import { revisionContent } from "./canonical";
+import { reconcileGates } from "@/lib/agent/graph";
 import { appendAuditChainLog } from "@/lib/audit/hash-chain";
 import { getPool } from "@/lib/db/pool";
 import {
@@ -26,6 +26,10 @@ export type OverrideDiffMap = Record<
 >;
 
 export interface ResolveHitlGateInput {
+  owner: string | null;
+  proposalHash: string;
+  proposalVersion: number;
+  revisionHash?: string;
   approvalId: string;
   idempotencyKey: string;
   decision: ResolvableHitlDecision;
@@ -183,7 +187,7 @@ function extractGate3DraftItems(
 function parseGate3PriceOverrides(
   edited?: Record<string, unknown>
 ): Record<string, number> {
-  const overrides: Record<string, number> = {};
+  const overrides: Record<string, number> = Object.create(null);
   if (!edited || !isPlainObject(edited)) return overrides;
 
   const validatePositiveIntIdr = (skuCode: string, rawPrice: unknown): number => {
@@ -384,6 +388,7 @@ function toNullableIsoString(value: unknown): string | null {
 
 function mapApprovalRow(row: Record<string, unknown>): HitlApproval {
   return {
+    ...reviewFields(row),
     id: String(row.id),
     batch_id: String(row.batch_id),
     thread_id: String(row.thread_id),
@@ -460,39 +465,6 @@ async function fetchBatchStatus(
   return (res.rows[0]?.status as BatchStatus | undefined) ?? "WAITING_HITL";
 }
 
-async function tryReplayByIdempotencyKey(
-  approvalId: string,
-  idempotencyKey: string
-): Promise<ResolveHitlGateResult | null> {
-  const pool = getPool();
-  const res = await pool.query(
-    `SELECT * FROM hitl_approvals WHERE idempotency_key = $1 LIMIT 1`,
-    [idempotencyKey]
-  );
-  if (res.rowCount === 0) return null;
-
-  const existing = mapApprovalRow(res.rows[0] as Record<string, unknown>);
-  if (existing.id !== approvalId) {
-    throw new HitlResolutionError(
-      409,
-      "Idempotency-Key sudah digunakan oleh gate lain."
-    );
-  }
-
-  const [nextGate, batchStatus] = await Promise.all([
-    resolveNextActiveGate(pool, existing.batch_id),
-    fetchBatchStatus(pool, existing.batch_id),
-  ]);
-
-  return {
-    idempotent_replay: true,
-    approval: existing,
-    next_gate: nextGate,
-    batch_status: batchStatus,
-    download_url: existing.generated_artifact_url ?? null,
-  };
-}
-
 /**
  * Resolves an active HITL approval gate atomically in Neon PostgreSQL with
  * idempotency protection, hash-chained audit logging, sequential gate
@@ -526,54 +498,50 @@ export async function resolveHitlGate(
   let nextGate: GateType | null = null;
   let batchStatus: BatchStatus = "WAITING_HITL";
   let auditLogSeq: number | undefined;
-  let resumeDecisionState: HitlDecisionState;
+
 
   try {
     await client.query("BEGIN");
 
-    // 1. Check idempotency key globally first.
-    const existingByKeyRes = await client.query(
-      `SELECT * FROM hitl_approvals WHERE idempotency_key = $1 LIMIT 1`,
-      [idempotencyKey]
+    // Lock the parent before the gate, including on replay.
+    const target = await client.query(
+      `SELECT a.* FROM settlement_batches b JOIN hitl_approvals a ON a.batch_id=b.id
+       AND a.thread_id=b.thread_id WHERE a.id=$1 AND b.owner_hash=$2 FOR UPDATE OF b, a`,
+      [approvalId, input.owner]
     );
-    if ((existingByKeyRes.rowCount ?? 0) > 0) {
-      const existing = mapApprovalRow(
-        existingByKeyRes.rows[0] as Record<string, unknown>
-      );
-      if (existing.id === approvalId) {
-        const [activeNext, currentBatchStatus] = await Promise.all([
-          resolveNextActiveGate(client, existing.batch_id),
-          fetchBatchStatus(client, existing.batch_id),
-        ]);
-        await client.query("COMMIT");
-        return {
-          idempotent_replay: true,
-          approval: existing,
-          next_gate: activeNext,
-          batch_status: currentBatchStatus,
-          download_url: existing.generated_artifact_url ?? null,
-        };
+    if (!target.rowCount) throw new HitlResolutionError(404, "Gate tidak ditemukan.");
+    const row = target.rows[0];
+    const currentApproval = mapApprovalRow(row);
+    const review = reviewFields(row);
+    if (review.proposal_hash !== input.proposalHash || review.proposal_version !== input.proposalVersion) {
+      throw new HitlResolutionError(409, "Draf berubah. Muat ulang dan tinjau kembali.");
+    }
+    const edited = decision === "EDITED";
+    if (edited !== Boolean(input.revisionHash) || edited !== Boolean(input.editedPayload) || !["APPROVED", "EDITED", "REJECTED"].includes(decision)) {
+      throw new HitlResolutionError(400, "Keputusan tidak valid.");
+    }
+    if (input.editedPayload && input.revisionHash !== digest(revisionContent(
+      input.proposalHash, input.proposalVersion, input.editedPayload
+    ))) throw new HitlResolutionError(409, "Tinjau kembali versi perubahan.");
+    const changes = input.editedPayload;
+    if (changes) {
+      const pricing = row.gate_type === "GATE_3_SKU_PRICING";
+      const tax = row.gate_type === "GATE_2_TAX_PMK37";
+      const prices = isPlainObject(changes.sku_prices) && Object.keys(changes.sku_prices).length > 0;
+      const items = Array.isArray(changes.items) && changes.items.length > 0;
+      if ((pricing && prices === items) || (!pricing && (prices || items)) ||
+          (!tax && changes.store_profile) || (!pricing && !changes.narrative_text && !changes.store_profile)) {
+        throw new HitlResolutionError(400, "Perubahan tidak sesuai langkah.");
       }
-      await client.query("ROLLBACK");
-      throw new HitlResolutionError(
-        409,
-        "Idempotency-Key sudah digunakan oleh gate lain."
-      );
     }
-
-    // 2. Lock target approval row.
-    const targetRes = await client.query(
-      `SELECT * FROM hitl_approvals WHERE id = $1 FOR UPDATE`,
-      [approvalId]
-    );
-    if ((targetRes.rowCount ?? 0) === 0) {
-      await client.query("ROLLBACK");
-      throw new HitlResolutionError(404, "HITL Approval Gate tidak ditemukan.");
+    const decisionHash = digest({ ...review, decision, revision: input.revisionHash });
+    if (row.idempotency_key === idempotencyKey && row.decision_hash === decisionHash) {
+      const next = await resolveNextActiveGate(client, row.batch_id);
+      const status = await fetchBatchStatus(client, row.batch_id);
+      await client.query("COMMIT");
+      return { idempotent_replay: true, approval: currentApproval, next_gate: next,
+        batch_status: status, download_url: currentApproval.generated_artifact_url ?? null };
     }
-
-    const currentApproval = mapApprovalRow(
-      targetRes.rows[0] as Record<string, unknown>
-    );
 
     if (currentApproval.decision !== "ACTIVE_PENDING") {
       await client.query("ROLLBACK");
@@ -598,6 +566,7 @@ export async function resolveHitlGate(
 
     const batchRow = batchRes.rows[0] as Record<string, unknown>;
     batchStatus = (batchRow.status as BatchStatus | undefined) ?? "WAITING_HITL";
+    if (batchStatus !== "WAITING_HITL") throw new HitlResolutionError(409, "Batch tidak aktif.");
     const rawStoreContext = isPlainObject(batchRow.store_context)
       ? batchRow.store_context
       : {};
@@ -734,6 +703,12 @@ export async function resolveHitlGate(
       generatedArtifactUrl = `/api/v1/documents/${approvalId}/download`;
     }
 
+    if (finalPayload && edited) {
+      finalPayload.revision_hash = input.revisionHash;
+      finalPayload.revision_version = input.proposalVersion + 1;
+      finalPayload.narrative_source = changes?.narrative_text ? "human" : "deterministic_template";
+    }
+
     // 5. Update the resolved gate row.
     const updateRes = await client.query(
       `UPDATE hitl_approvals
@@ -743,7 +718,7 @@ export async function resolveHitlGate(
            idempotency_key = $5,
            reviewer_note = $6,
            generated_artifact_url = $7,
-           resolved_at = NOW()
+           decision_hash = $8, resolved_at = NOW()
        WHERE id = $1
        RETURNING *`,
       [
@@ -754,6 +729,7 @@ export async function resolveHitlGate(
         idempotencyKey,
         reviewerNote,
         generatedArtifactUrl,
+        decisionHash,
       ]
     );
     updatedApproval = mapApprovalRow(
@@ -832,10 +808,8 @@ export async function resolveHitlGate(
              RETURNING gate_type`,
             [currentApproval.batch_id, candidateNextGate]
           );
-          nextGate =
-            (advanceRes.rowCount ?? 0) > 0
-              ? candidateNextGate
-              : await resolveNextActiveGate(client, currentApproval.batch_id);
+          if (advanceRes.rowCount !== 1) throw new HitlResolutionError(409, "Urutan gate tidak valid.");
+          nextGate = candidateNextGate;
         }
         break;
       }
@@ -899,9 +873,13 @@ export async function resolveHitlGate(
         approval_id: approvalId,
         gate_type: currentApproval.gate_type,
         decision,
-        idempotency_key: idempotencyKey,
-        reviewer_note: reviewerNote,
-        human_override_diff: decision === "EDITED" ? humanOverrideDiff : null,
+        thread_id: currentApproval.thread_id,
+        proposal_version: input.proposalVersion + Number(edited),
+        proposal_hash: input.revisionHash ?? input.proposalHash,
+        base_hash: input.proposalHash,
+        execution_hash: digest(finalPayload),
+        human_override_diff: currentApproval.gate_type === "GATE_3_SKU_PRICING" ? humanOverrideDiff : null,
+        changed_fields: Object.keys(humanOverrideDiff ?? {}),
         artifact_generated: Boolean(generatedArtifactUrl),
         ...(currentApproval.gate_type === "GATE_3_SKU_PRICING"
           ? { sku_updates_count: decision === "REJECTED" ? 0 : gate3SkuUpdates.length }
@@ -910,13 +888,6 @@ export async function resolveHitlGate(
       client
     );
     auditLogSeq = auditEntry.batch_seq;
-
-    resumeDecisionState = {
-      decision,
-      final_payload: finalPayload ?? undefined,
-      human_override_diff: humanOverrideDiff ?? undefined,
-      reviewer_note: reviewerNote ?? undefined,
-    };
 
     await client.query("COMMIT");
   } catch (error) {
@@ -929,11 +900,7 @@ export async function resolveHitlGate(
       "code" in error &&
       (error as { code?: string }).code === "23505"
     ) {
-      const replayed = await tryReplayByIdempotencyKey(
-        approvalId,
-        idempotencyKey
-      );
-      if (replayed) return replayed;
+      throw new HitlResolutionError(409, "Kunci keputusan sudah digunakan.");
     }
 
     throw error;
@@ -946,18 +913,10 @@ export async function resolveHitlGate(
   let warning: string | undefined;
 
   try {
-    const graph = getCompiledGraph();
-    const config = { configurable: { thread_id: updatedApproval.thread_id } };
-    const snapshot = await graph.getState(config);
-    if (snapshot?.next && snapshot.next.length > 0) {
-      await graph.invoke(new Command({ resume: resumeDecisionState }), config);
-      graphResumed = true;
-    }
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Gagal melanjutkan checkpoint graph.";
+    graphResumed = await reconcileGates(updatedApproval.thread_id, input.owner);
+  } catch {
     warning = "Keputusan Anda sudah tersimpan dengan aman. Muat ulang halaman bila status langkah berikutnya belum berubah.";
-    console.warn("[HITL] LangGraph resume warning:", message);
+    console.warn("[HITL] LangGraph resume warning");
   }
 
   return {

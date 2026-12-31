@@ -141,3 +141,40 @@ VALUES (
     'system_seed'
 )
 ON CONFLICT (header_hash) DO NOTHING;
+
+-- Existing unowned batches stay inaccessible to browser sessions.
+ALTER TABLE settlement_batches ADD COLUMN IF NOT EXISTS owner_hash text;
+CREATE INDEX IF NOT EXISTS settlement_batches_owner_hash_idx
+  ON settlement_batches (owner_hash) WHERE owner_hash IS NOT NULL;
+ALTER TABLE hitl_approvals ADD COLUMN IF NOT EXISTS proposal_version integer NOT NULL DEFAULT 1;
+ALTER TABLE hitl_approvals ADD COLUMN IF NOT EXISTS decision_hash text;
+
+ALTER TABLE settlement_batches ADD COLUMN IF NOT EXISTS audit_count integer;
+ALTER TABLE settlement_batches ADD COLUMN IF NOT EXISTS audit_head text;
+UPDATE settlement_batches b SET
+  audit_count = (SELECT count(*) FROM audit_logs WHERE batch_id=b.id),
+  audit_head = COALESCE((SELECT curr_hash FROM audit_logs WHERE batch_id=b.id ORDER BY batch_seq DESC LIMIT 1),'GENESIS')
+WHERE audit_count IS NULL;
+ALTER TABLE settlement_batches ALTER COLUMN audit_count SET DEFAULT 0;
+ALTER TABLE settlement_batches ALTER COLUMN audit_head SET DEFAULT 'GENESIS';
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_price_approval_sku ON sku_price_updates(approval_id, sku_code);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_gate ON hitl_approvals(batch_id) WHERE decision='ACTIVE_PENDING';
+
+-- Published proposals cannot be replaced in place. Human revisions live in final_payload.
+CREATE OR REPLACE FUNCTION guard_hitl_transition() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (NEW.id, NEW.batch_id, NEW.thread_id, NEW.gate_type, NEW.proposal_version, NEW.proposed_payload)
+     IS DISTINCT FROM (OLD.id, OLD.batch_id, OLD.thread_id, OLD.gate_type, OLD.proposal_version, OLD.proposed_payload)
+     OR NOT (
+       (OLD.decision='QUEUED_PENDING' AND NEW.decision='ACTIVE_PENDING')
+       OR (OLD.decision='ACTIVE_PENDING' AND NEW.decision IN ('APPROVED','EDITED','REJECTED')
+           AND NEW.decision_hash IS NOT NULL AND NEW.idempotency_key IS NOT NULL
+           AND (NEW.decision='REJECTED') = (NEW.final_payload IS NULL))
+     ) THEN
+    RAISE EXCEPTION 'Invalid approval transition';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER guard_hitl_transition BEFORE UPDATE ON hitl_approvals
+FOR EACH ROW EXECUTE FUNCTION guard_hitl_transition();

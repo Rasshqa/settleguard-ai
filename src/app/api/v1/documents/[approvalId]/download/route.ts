@@ -1,3 +1,4 @@
+import { requestOwner } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db/pool";
 import {
@@ -63,9 +64,9 @@ export async function GET(
               b.total_orders, b.gross_revenue_idr, b.detected_leakage_idr
        FROM hitl_approvals a
        INNER JOIN settlement_batches b ON b.id = a.batch_id
-       WHERE a.id = $1
+       WHERE a.id = $1 AND b.owner_hash = $2
        LIMIT 1`,
-      [approvalId]
+      [approvalId, requestOwner(_request)]
     );
 
     if ((res.rowCount ?? 0) === 0) {
@@ -221,8 +222,8 @@ export async function GET(
         "Cache-Control": "no-store",
       },
     });
-  } catch (error) {
-    console.error("[API] Document download error:", error);
+  } catch {
+    console.error("[API] Document download error:");
     return NextResponse.json(
       { error: "Gagal membuat dokumen PDF." },
       { status: 500 }

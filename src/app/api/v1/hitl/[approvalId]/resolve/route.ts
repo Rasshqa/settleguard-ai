@@ -1,3 +1,4 @@
+import { requestOwner } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -53,6 +54,7 @@ export async function POST(
   try {
     const result = await resolveHitlGate({
       approvalId,
+      owner: requestOwner(request),
       idempotencyKey,
       decision: parsed.data.decision,
       editedPayload: parsed.data.edited_payload,
@@ -68,7 +70,7 @@ export async function POST(
       );
     }
 
-    console.error("[API] HITL resolve error:", error);
+    console.error("[API] HITL resolve error:");
     return NextResponse.json(
       { error: "Terjadi kendala saat menyimpan keputusan Anda. Silakan coba lagi." },
       { status: 500 }

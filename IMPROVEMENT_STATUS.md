@@ -28,7 +28,7 @@ Snapshot Phase 0. Bukti lokal mencakup pekerjaan yang belum digabung. DONE lokal
 | 8.1 | IN_PROGRESS | upload-validation, batas CPU #14 |
 | 8.2 | IN_PROGRESS | 78 tes baseline, cakupan per owner dan E2E #12 |
 | 8.3 | IN_PROGRESS | Fallback lokal, simulasi outage #6 dan #15 |
-| 8.4 | IN_PROGRESS | Verify workflow #1, evaluasi dependensi #13 |
+| 8.4 | IN_PROGRESS | Verify workflow #1, perbaikan dependensi [#26](docs/team/DEPENDENCIES.md), evaluasi rilis #13 |
 | 8.5 | DONE | Demo sintetis lokal, CSV dan unduhan. Bukti juri tambahan #12 |
 | 9.1 | IN_PROGRESS | Error API, standarisasi #9 |
 | 9.2 | IN_PROGRESS | run_id lokal, korelasi event #9 |
@@ -37,3 +37,7 @@ Snapshot Phase 0. Bukti lokal mencakup pekerjaan yang belum digabung. DONE lokal
 | 10–11 | IN_PROGRESS | Urutan TASK_MAP dan keputusan freeze #13 |
 | 12–13 | DONE | Laporan snapshot, arsitektur dan tracker tersedia. Review rilis terpisah |
 | Konektor merchant | NOT_STARTED | Eksekusi eksternal ditunda #21 |
+
+## Pemeriksaan pra-freeze #13
+
+Bukti terbaru berada di [keputusan pra-freeze](docs/team/FREEZE.md). Implementasi #5 dan #9 sudah diajukan sebagai PR bertumpuk. Status BLOCKED pada peta awal tetap berlaku untuk integrasi yang menunggu dependency. Temuan dependensi yang tersisa pada #26 ditangani dalam kandidat #13. Tidak ada perubahan ke main atau persetujuan rilis.

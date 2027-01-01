@@ -33,4 +33,18 @@ NODE_PATH="$qa_tools/node_modules" CHROMIUM_PATH="$(command -v chromium)" node -
 
 Harness membuat akun @example.test dengan stub email dan token sekali pakai serta tiga keanggotaan sementara. Chromium menguji login, Viewer, Owner CSV, Accountant XLSX, hasil WAITING_HITL dan logout. Gunakan QA_OUT untuk menyimpan screenshot formulir sintetis.
 
-Gunakan templat di /workspace. Satu baris per order_id unik, marketplace shopee atau tiktok_shop, tanggal teks YYYY-MM-DD, quantity positif, is_cod_return true/false atau 1/0. Kolom IDR wajib bilangan bulat hingga 12 digit. Hanya net_payout_idr boleh negatif dan cogs_idr harus positif. Belum mendukung profil omzet sebelumnya, lampiran atau pemetaan kolom bebas.
+Gunakan templat di /workspace. Satu baris per order_id unik, marketplace shopee atau tiktok_shop, tanggal teks YYYY-MM-DD, quantity positif, is_cod_return true/false atau 1/0. Kolom IDR wajib bilangan bulat hingga 12 digit. Hanya net_payout_idr boleh negatif dan cogs_idr harus positif. Urutan kolom boleh berbeda. Nama kolom wajib sama persis dan unik. Satu tahun dan satu marketplace per file. Lampiran belum didukung.
+
+### Simulasi unduh lalu unggah
+
+Masuk dengan akun uji Owner atau Accountant, pilih toko dan nomor contoh 1–9999. Unduh CSV atau XLSX. Unduhan tidak membuat batch. Pilih Shopee untuk nomor ganjil atau TikTok Shop untuk nomor genap. Nomor genap menukar posisi dua kolom pertama. Masukkan omzet sebelumnya 499900000 dan target margin 15, lalu unggah file yang baru diunduh. HPP per pesanan sudah ada di file. Jangan gunakan identitas pribadi.
+
+Untuk laporan lain, masukkan omzet kumulatif semua kanal dari awal tahun sampai sebelum periode file, termasuk angka 0 hanya jika dikonfirmasi. Target margin wajib persen bulat 1–95. Hasil adalah simulasi dengan aturan aplikasi dan profil pajak belum diverifikasi.
+
+Ekspektasi di bawah dihitung manual dari tiga pesanan tiap file. Pesanan pertama dikenai 8% atau 6,5% dengan selisih separuh biaya admin. Pesanan kedua memiliki biaya retur COD sebesar admin ditambah ongkir. Pesanan ketiga tanpa selisih. Estimasi uji memakai 0,5% atas kelebihan omzet kumulatif dari Rp500 juta. Angka pembanding hanya ada di tes dan dokumentasi.
+
+| Contoh | Omzet file | Selisih admin | Retur COD | Total selisih | Estimasi |
+|---|---:|---:|---:|---:|---:|
+| 1 | 270000 | 4800 | 6001 | 10801 | 850 |
+| 2 | 290000 | 4550 | 6002 | 10552 | 950 |
+| 7 | 390000 | 9600 | 6007 | 15607 | 1450 |

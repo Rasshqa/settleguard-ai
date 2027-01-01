@@ -2,9 +2,9 @@ import { CANONICAL_HEADERS } from "@/lib/demo/bundles";
 import { type ParsedSpreadsheet, UploadValidationError } from "./parse";
 
 // The demo mapper tolerates missing values. Never silently coerce a merchant's amounts.
-export function validateMerchantReport(sheet: ParsedSpreadsheet) {
+export function validateMerchantReport(sheet: ParsedSpreadsheet, marketplace: string) {
   if (!sheet.is_canonical || sheet.headers.length !== CANONICAL_HEADERS.length ||
-      sheet.headers.some((name, i) => name !== CANONICAL_HEADERS[i])) {
+      CANONICAL_HEADERS.some(name => !sheet.headers.includes(name))) {
     throw new UploadValidationError("Kolom laporan harus mengikuti templat CSV.");
   }
   const orders = new Set<string>();
@@ -16,11 +16,12 @@ export function validateMerchantReport(sheet: ParsedSpreadsheet) {
     if (!order || orders.has(order)) fail("order_id");
     orders.add(order);
     if (!String(row.sku_code ?? "").trim()) fail("sku_code");
-    if (!["shopee", "tiktok_shop"].includes(String(row.marketplace))) fail("marketplace");
+    if (row.marketplace !== marketplace) fail("marketplace dan pilihan sumber laporan");
     if (!/^(true|false|0|1)$/i.test(String(row.is_cod_return))) fail("is_cod_return");
     const date = String(row.tx_date);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) ||
         new Date(date).toISOString().slice(0, 10) !== date) fail("tx_date (YYYY-MM-DD)");
+    if (date.slice(0, 4) !== String(sheet.rows[0].tx_date).slice(0, 4)) fail("tahun laporan");
     for (const key of ["quantity", "billed_weight_gram"]) {
       const value = String(row[key] ?? "");
       if (!value && key === "billed_weight_gram") continue;
@@ -34,4 +35,22 @@ export function validateMerchantReport(sheet: ParsedSpreadsheet) {
           (key === "cogs_idr" && !Number(value))) fail(key + " (Rupiah bulat)");
     }
   }
+}
+
+export function merchantInputs(form: FormData) {
+  const keys = ["file", "marketplace", "ytd_prior_revenue_idr", "margin_percent"];
+  if (Array.from(form.keys()).length !== keys.length || keys.some(key => form.getAll(key).length !== 1)) {
+    throw new UploadValidationError("Kirim satu laporan beserta marketplace, omzet sebelumnya dan target margin.");
+  }
+  const market = form.get("marketplace");
+  const prior = form.get("ytd_prior_revenue_idr");
+  const margin = form.get("margin_percent");
+  if (market !== "shopee" && market !== "tiktok_shop") throw new UploadValidationError("Pilih marketplace.");
+  if (typeof prior !== "string" || !/^\d{1,15}$/.test(prior)) {
+    throw new UploadValidationError("Isi omzet sebelumnya dalam Rupiah bulat. Isi 0 jika belum ada omzet.");
+  }
+  if (typeof margin !== "string" || !/^[1-9]\d?$/.test(margin) || Number(margin) > 95) {
+    throw new UploadValidationError("Isi target margin 1–95 persen.");
+  }
+  return { market, ytd_prior_revenue_idr: Number(prior), target_margin_bps: Number(margin) * 100 };
 }

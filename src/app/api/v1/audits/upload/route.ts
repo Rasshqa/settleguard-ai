@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 import { origin } from "@/lib/merchant/http";
 import { boundedBody } from "@/lib/upload/body";
-import { validateMerchantReport } from "@/lib/upload/merchant-report";
+import { merchantInputs, validateMerchantReport } from "@/lib/upload/merchant-report";
 import { allowsLocalImport } from "@/lib/upload/local-import";
 import { canonicalJson } from "@/lib/hitl/canonical";
 import { appendAuditChainLog } from "@/lib/audit/hash-chain";
@@ -508,10 +508,8 @@ export async function POST(request: Request) {
       const body = await boundedBody(request, MAX_TOTAL_REQUEST_BYTES - 1);
       if (!body) throw new UploadValidationError("Permintaan terlalu besar.", 413);
       const formData = await body.formData().catch(() => null);
-      if (!formData || (report && (formData.getAll("file").length !== 1 ||
-          Array.from(formData.keys()).some(key => key !== "file")))) {
-        throw new UploadValidationError("Kirim satu file laporan saja.");
-      }
+      if (!formData) throw new UploadValidationError("Formulir tidak dapat dibaca.");
+      const inputs = report ? merchantInputs(formData) : null;
       const fileEntry = formData.get("file");
       if (!(fileEntry instanceof File)) {
         throw new UploadValidationError(
@@ -562,9 +560,10 @@ export async function POST(request: Request) {
         if (error instanceof UploadValidationError) throw error;
         throw new UploadValidationError("File laporan tidak dapat dibaca.");
       }
-      if (report) {
-        validateMerchantReport(parsedSheet);
-        storeContext = { ...storeContext, ytd_prior_revenue_idr: 0,
+      if (inputs) {
+        validateMerchantReport(parsedSheet, inputs.market);
+        storeContext = { ...storeContext, ytd_prior_revenue_idr: inputs.ytd_prior_revenue_idr,
+          target_margin_bps: inputs.target_margin_bps,
           owner_name: "Belum diisi", address: "Belum diisi", fictional_npwp: "Belum diisi" };
       }
 

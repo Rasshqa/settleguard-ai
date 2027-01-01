@@ -369,9 +369,12 @@ it("binds a real report to the active store and checks membership before parsing
   }));
   const sample = (await import("node:fs")).readFileSync("data/demo/demo-standard.csv", "utf8")
     .split(/\r?\n/).slice(0, 2).join("\n");
-  function send(cookie: string, text = sample, store = shop, source = origin, extra = false) {
+  function send(cookie: string, text = sample, store = shop, source = origin, extra = false, prior: string | null = "0") {
     const body = new FormData();
     body.append("file", new File([text], "report.csv"));
+    if (prior !== null) body.append("ytd_prior_revenue_idr", prior);
+    body.append("marketplace", "shopee");
+    body.append("margin_percent", "20");
     if (extra) body.append("store_context", "{}");
     return upload(new Request(origin + "/api/v1/audits/upload", {
       method: "POST", body, headers: { cookie, "x-real-ip": randomUUID(), "x-store-id": store,
@@ -386,6 +389,13 @@ it("binds a real report to the active store and checks membership before parsing
   expect((await send(actor, sample, shop, origin, true)).status).toBe(400);
   expect((await send(actor, "x".repeat(2 ** 21 + 1))).status).toBe(413);
   expect((await send(actor, "x".repeat(2 ** 22))).status).toBe(413);
+  for (const prior of [null, "", "-1", "12.5", "1000000000000000"]) {
+    expect((await send(actor, sample, shop, origin, false, prior)).status).toBe(400);
+  }
+  for (const invalid of [sample.replace("shopee", "tiktok_shop"), sample.replace("1200000", "0"),
+    sample.replace("order_id", "sku_code"), sample.replace("sku_code", "other")]) {
+    expect((await send(actor, invalid)).status).toBe(400);
+  }
   expect((await send(actor, "order_id\n123")).status).toBe(400);
   for (const bad of ["123.45", "-50", "abc", "9007199254740993"]) {
     expect((await send(actor, sample.replace(",2000000,", "," + bad + ","))).status).toBe(400);
@@ -402,6 +412,7 @@ it("binds a real report to the active store and checks membership before parsing
   expect(await (await stream(req(member), ctx)).text()).toContain("WAITING_HITL");
   const result = await (await state(req(actor), ctx)).json();
   expect(result.batch).toMatchObject({ total_orders: 1, gross_revenue_idr: 2000000, status: "WAITING_HITL" });
+  expect(result.store_context).toMatchObject({ ytd_prior_revenue_idr: 0, target_margin_bps: 2000 });
   expect(result.transactions[0].order_id).toBe("SHP-SG-2026-0001");
   expect((await stores(req(actor, { action: "select", store_id: other }))).status).toBe(204);
   expect((await state(req(actor), ctx)).status).toBe(404);

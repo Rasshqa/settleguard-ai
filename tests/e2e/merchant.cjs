@@ -49,14 +49,44 @@ async function run() {
     const cookie = (await page.context().cookies()).find(item => item.name.endsWith("sg-merchant"));
     assert(cookie.httpOnly && cookie.sameSite === "Strict");
     if (base.startsWith("https:")) assert(cookie.secure && cookie.name.startsWith("__Host-"));
-    const [header, row] = require("node:fs").readFileSync("data/demo/demo-standard.csv", "utf8").split(/\r?\n/);
-    for (const [role, ext] of [["Owner", "csv"], ["Accountant", "xlsx"]]) {
+    const fs = require("node:fs/promises");
+    const download = async name => {
+      const [file] = await Promise.all([page.waitForEvent("download"),
+        page.getByRole("link", { name, exact: true }).click()]);
+      return { name: file.suggestedFilename(), buffer: await fs.readFile(await file.path()),
+        mimeType: "application/octet-stream" };
+    };
+    const count = async () => (await db.query(
+      "SELECT count(*) FROM settlement_batches WHERE store_id IN (SELECT id FROM merchant_stores WHERE name LIKE $1)",
+      ["%" + run])).rows[0].count;
+    const seen = new Set();
+    // Hand-calculated fixtures: gross, excess admin, COD fees, estimated withholding.
+    // No production generator or audit functions are used to calculate expectations.
+    for (const [role, ext, seed, market, gross, admin, cod, tax] of [
+      ["Owner", "csv", "1", "shopee", 270000, 4800, 6001, 850],
+      ["Accountant", "xlsx", "2", "tiktok_shop", 290000, 4550, 6002, 950],
+      ["Owner", "csv", "7", "shopee", 390000, 9600, 6007, 1450],
+    ]) {
       await Promise.all([page.waitForResponse(res => res.url().endsWith("/stores") && res.status() === 204), choose(role)]);
-      const book = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([header.split(","), row.split(",")]), "Laporan");
-      const buffer = ext === "csv" ? Buffer.from(header + "\n" + row)
-        : XLSX.write(book, { type: "buffer", bookType: "xlsx" });
-      await page.getByLabel("File laporan").setInputFiles({ name: "report." + ext, buffer, mimeType: "application/octet-stream" });
+      const before = await count();
+      const format = ext.toUpperCase();
+      const template = await download("Unduh templat " + format);
+      const rows = file => XLSX.utils.sheet_to_json(XLSX.read(file.buffer, { type: "buffer" }).Sheets[
+        ext === "csv" ? "Sheet1" : "Laporan"], { header: 1 });
+      assert.equal(rows(template).length, 1);
+      assert.equal(rows(template)[0].length, 16);
+      await page.getByLabel(/Nomor contoh/).fill(seed);
+      const file = await download("Unduh contoh " + format);
+      assert.equal(await count(), before);
+      const records = rows(file);
+      assert.equal(records.length, 4);
+      assert.deepEqual([...records[0]].sort(), [...rows(template)[0]].sort());
+      assert(!seen.has(JSON.stringify(records)));
+      seen.add(JSON.stringify(records));
+      await page.getByRole("combobox", { name: "Marketplace" }).selectOption(market);
+      await page.getByLabel("Omzet sebelum laporan (Rp)").fill("499900000");
+      await page.getByLabel("Target margin (%)").fill("15");
+      await page.getByLabel("File laporan").setInputFiles(file);
       if (process.env.QA_OUT) await page.screenshot({ path: process.env.QA_OUT + "/merchant-" + ext + ".png" });
       const uploaded = page.waitForResponse(res => res.url().endsWith("/audits/upload"));
       await page.getByRole("button", { name: "Unggah dan periksa" }).click();
@@ -69,8 +99,15 @@ async function run() {
       const state = await (await page.request.get(base + "/api/v1/audits/" + thread_id + "/state")).json();
       assert.equal(state.batch.status, "WAITING_HITL");
       assert.equal(state.batch.store_name, role + run);
-      assert.equal(state.deterministic_summary.gross_revenue_idr, 2000000);
-      assert.equal(state.transactions.length, 1);
+      const summary = state.deterministic_summary;
+      assert.equal(summary.gross_revenue_idr, gross);
+      assert.equal(summary.ytd_total_revenue_idr, 499900000 + gross);
+      assert.equal(summary.estimated_pph22_idr, tax);
+      assert.equal(summary.total_leakage_idr, admin + cod);
+      assert.equal(state.store_context.target_margin_bps, 1500);
+      assert.equal(state.transactions.length, 3);
+      assert.deepEqual(state.findings.map(f => [f.finding_type, f.discrepancy_idr]).sort(),
+        [["ADMIN_DISCOUNT_MISSING", admin], ["COD_RETURN_OVERCHARGE", cod]]);
       console.log(role, ext, state.batch.status);
       await page.goto(base + "/workspace");
     }

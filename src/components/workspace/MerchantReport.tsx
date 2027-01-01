@@ -12,7 +12,37 @@ async function post(path: string, body: object) {
   });
 }
 
-export default function MerchantReport({ columns, children }: { columns: string; children: React.ReactNode }) {
+function ReportDownloads() {
+  const [seed, setSeed] = useState("1");
+  const valid = /^[1-9]\d{0,3}$/.test(seed);
+  const links = (example: boolean) => (
+    <div className="flex flex-wrap gap-4">
+      {["csv", "xlsx"].map(format => (
+        <a className="py-2 font-semibold text-lime underline" key={format} download
+          href={"/api/v1/reports/sample?format=" + format + (example ? "&seed=" + seed : "")}>
+          {example ? "Unduh contoh" : "Unduh templat"} {format.toUpperCase()}
+        </a>
+      ))}
+    </div>
+  );
+  return (
+    <section className="space-y-2 rounded-2xl bg-white/10 p-4 text-sm">
+      <h3 className="text-lg font-bold">Siapkan laporan</h3>
+      {links(false)}
+      <p>Untuk mencoba tanpa data pribadi, pilih nomor contoh berbeda. Unduh file lalu unggah sendiri di bawah.</p>
+      <label className="block">Nomor contoh (1–9999)
+        <input className={field + " max-w-36 text-ink"} inputMode="numeric" maxLength={4}
+          value={seed} onChange={event => setSeed(event.target.value)} />
+      </label>
+      {valid ? <>
+        <p>Contoh {seed} · {Number(seed) % 2 ? "Shopee" : "TikTok Shop"} · Omzet sebelumnya Rp499.900.000 (isi 499900000) · Target margin 15%</p>
+        {links(true)}
+      </> : <p role="alert">Pilih angka 1 sampai 9999 tanpa nol di depan.</p>}
+    </section>
+  );
+}
+
+export default function MerchantReport({ children }: { children: React.ReactNode }) {
   const [stores, setStores] = useState<Store[] | null>(null);
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(true);
@@ -114,15 +144,34 @@ export default function MerchantReport({ columns, children }: { columns: string;
             </select>
           </label>
           {store?.role === "Viewer" ? <p>Viewer hanya dapat melihat laporan. Hubungi Owner atau Accountant untuk mengunggah.</p> :
-            store && <form key={selected} className="space-y-4" onSubmit={event => {
+            store && <div key={selected} className="space-y-5">
+            <ReportDownloads />
+            <form className="space-y-4" onSubmit={event => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
               void run(() => upload(data));
             }}>
-              <p className="text-sm">Gunakan <a className="text-lime underline" download="laporan.csv" href={"data:text/csv;charset=utf-8," + encodeURIComponent(columns + "\r\n")}>templat CSV</a> atau kolom yang sama di sheet pertama XLSX. Maksimal 200 transaksi dan 2 MB. Isi Rupiah bulat tanpa pemisah dan tanggal YYYY-MM-DD. Omzet sebelum laporan diasumsikan Rp0.</p>
+              <h3 className="text-lg font-bold">Periksa laporan toko</h3>
+              <p className="text-sm">Satu marketplace dan satu tahun per file. Maksimal 200 transaksi dan 2 MB. Gunakan kolom templat di CSV atau lembar pertama XLSX. Isi tanggal YYYY-MM-DD dan HPP total tiap pesanan (cogs_idr) lebih dari nol. Tulis Rupiah bulat tanpa pemisah.</p>
+              <label className="block">Marketplace
+                <select name="marketplace" required defaultValue="" className={field + " text-ink"}>
+                  <option disabled value="">Pilih sumber laporan</option>
+                  <option value="shopee">Shopee</option>
+                  <option value="tiktok_shop">TikTok Shop</option>
+                </select>
+              </label>
+              <label className="block">Omzet sebelum laporan (Rp)
+                <input name="ytd_prior_revenue_idr" className={field + " text-ink"} required inputMode="numeric"
+                  pattern="[0-9]{1,15}" maxLength={15} aria-describedby="prior-note" />
+              </label>
+              <p id="prior-note" className="text-sm">Jumlahkan omzet semua kanal sejak 1 Januari tahun laporan sampai sebelum periode file. Isi 0 hanya jika belum ada omzet.</p>
+              <label className="block">Target margin (%)
+                <input name="margin_percent" type="number" min="1" max="95" required className={field + " text-ink"} />
+              </label>
+              <p className="text-sm">Hasil pajak dan margin adalah simulasi berdasarkan data yang Anda isi. Profil pajak belum diverifikasi. Jangan masukkan identitas pribadi.</p>
               <label className="block">File laporan<input className={field + " text-ink"} type="file" required name="file" accept=".csv,.xlsx" disabled={busy} /></label>
               <button className={button} disabled={busy}>{busy ? "Mengunggah…" : "Unggah dan periksa"}</button>
-            </form>}
+            </form></div>}
         </>
       )}
       {error && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-ink">{error}</p>}

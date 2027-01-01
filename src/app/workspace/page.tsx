@@ -5,7 +5,6 @@ import { allowsLocalImport } from "@/lib/upload/local-import";
 import { MotionProvider } from "@/components/landing/LandingMotionProvider";
 import UploadWorkspaceForm from "@/components/workspace/UploadWorkspaceForm";
 import MerchantReport from "@/components/workspace/MerchantReport";
-import { CANONICAL_HEADERS } from "@/lib/demo/bundles";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +52,7 @@ export default function WorkspaceEntryPage() {
           className="mx-auto max-w-5xl space-y-9 px-5 py-11 sm:px-8 sm:py-16"
         >
           {merchant ? (
-            <MerchantReport columns={CANONICAL_HEADERS.join(",")}>
+            <MerchantReport>
               <DemoReports localImport={false} />
             </MerchantReport>
           ) : <DemoReports localImport={localImport} />}

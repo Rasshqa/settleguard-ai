@@ -597,15 +597,20 @@ describe("Issue #3: Independent IDR & SKU margin boundary matrix", () => {
       // Safe-integer intermediate sum boundary: 9_007_199_254_740_492 + 499 === Number.MAX_SAFE_INTEGER
       [9_007_199_254_740_492, 500, 9_007_199_254_740_500],
       [9_007_199_254_740_498, 500, 9_007_199_254_740_500],
+      // Not every value >= 9_007_199_254_740_499 is off by Rp500: this input rounds exactly to ...1_000
+      [9_007_199_254_740_501, 500, 9_007_199_254_741_000],
     ])("roundUpToStep(%s, %s) === %s", (amountIdr, step, expected) => {
       expect(roundUpToStep(amountIdr, step)).toBe(expected);
     });
 
     // KNOWN DEFECT on main (src/lib/rules/audit-rules.ts, roundUpToStep):
-    // For safe integers >= 9_007_199_254_740_499 with step = 500, `safeAmount + safeStep - 1`
-    // exceeds Number.MAX_SAFE_INTEGER (9_007_199_254_740_991), causing IEEE-754 rounding to
-    // 9_007_199_254_741_000 (+Rp500 above exact result). Formula is kept unchanged in #3;
-    // follow-up fix is needed (e.g. modulo/remainder arithmetic or BigInt guard).
+    // With step = 500, `safeAmount + safeStep - 1` exceeds Number.MAX_SAFE_INTEGER
+    // (9_007_199_254_740_991) starting at 9_007_199_254_740_493, so IEEE-754 overflow
+    // *can* cause rounding errors. Two verified cases return 9_007_199_254_741_000 (+Rp500)
+    // instead of the exact 9_007_199_254_740_500: 9_007_199_254_740_499 and
+    // 9_007_199_254_740_500. Not all values >= 9_007_199_254_740_499 fail (for example,
+    // 9_007_199_254_740_501 produces the exact 9_007_199_254_741_000 tested above).
+    // Formula stays unchanged in #3; follow-up fix is needed (e.g. modulo/remainder or BigInt).
     it.fails(
       "keeps exact result for safe integer 1 Rupiah below Rp500 multiple near MAX_SAFE_INTEGER",
       () => {

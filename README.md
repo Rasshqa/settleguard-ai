@@ -88,6 +88,9 @@ cp .env.example .env.local
 # 4. Run idempotent database migrations (creates tables, indexes, and canonical schema seed)
 npm run db:migrate
 
+# Confirm the schema with DATABASE_URL explicitly set in the shell
+npm run db:preflight
+
 # 5. (Optional) Regenerate synthetic shipping evidence PNGs under public/demo/
 npm run generate:evidence
 

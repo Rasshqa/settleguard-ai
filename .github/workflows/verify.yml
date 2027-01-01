@@ -38,6 +38,7 @@ jobs:
             grep -q 'Vitest requires an explicit loopback' "$RUNNER_TEMP/guard.log"
           done
       - run: npm run db:migrate
+      - run: npm run db:preflight
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test

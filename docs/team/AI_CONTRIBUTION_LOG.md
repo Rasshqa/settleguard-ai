@@ -10,6 +10,7 @@ Astra membatasi informasi prompt dan memeriksa kesesuaian resi Vision. Dua regre
 
 | Issue | Manusia penanggung jawab | Bantuan AI | Bukti | Review manusia |
 |---|---|---|---|---|
+| #13 | Rashqa | Rashqa meminta pemeriksaan baca-saja setelah insiden upload. Codex menyusun kontrak skema, CLI, langkah Verify, tes regresi dan panduan operator. | [Uji lokal](DB_PREFLIGHT.md#reproduksi-lokal) dengan 17 batch sintetis. Preflight keluar 1 pada skema lama dan 0 setelah migrasi. | Cakupan pemeriksaan dan keputusan rilis menunggu tinjauan manusia. |
 | #26 | Rashqa | Astra memperbarui dependensi, menguji checkpoint lintas versi dan memeriksa hasil audit | [Bukti dan batasan](DEPENDENCIES.md) | Belum tercatat |
 | #13 | Rashqa | Atas arahan Rashqa untuk melanjutkan lintas peran, Astra memperbarui paket SheetJS, memeriksa aturan dan menjalankan QA browser untuk kandidat freeze. Lihat [hasil, kegagalan awal dan batas pengujian](FREEZE.md). Bukti tersebut mendukung #7 dan #12. Tidak ada klaim bahwa Arsa atau Fagian telah memeriksa atau menyetujui hasil ini. Review manusia masih menunggu. | [Pra-freeze](FREEZE.md) | Belum tercatat |
 | #1 | Rashqa | Astra/Codex menginventarisasi baseline, menyusun spesifikasi, issue, panduan dan CI | [Laporan](../../IMPROVEMENT_REPORT.md) | Belum tercatat |

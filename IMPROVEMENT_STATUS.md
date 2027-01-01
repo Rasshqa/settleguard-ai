@@ -28,7 +28,7 @@ Snapshot Phase 0. Bukti lokal mencakup pekerjaan yang belum digabung. DONE lokal
 | 8.1 | IN_PROGRESS | upload-validation, batas CPU #14 |
 | 8.2 | IN_PROGRESS | 78 tes baseline, cakupan per owner dan E2E #12 |
 | 8.3 | IN_PROGRESS | Fallback lokal, simulasi outage #6 dan #15 |
-| 8.4 | IN_PROGRESS | Verify workflow #1, perbaikan dependensi [#26](docs/team/DEPENDENCIES.md), evaluasi rilis #13 |
+| 8.4 | IN_PROGRESS | Verify #1, dependensi [#26](docs/team/DEPENDENCIES.md), [preflight baca-saja #13](docs/team/DB_PREFLIGHT.md) dan regresi tests/db-preflight.test.ts. Review target akhir menunggu #7 dan #12. |
 | 8.5 | DONE | Demo sintetis lokal, CSV dan unduhan. Bukti juri tambahan #12 |
 | 9.1 | IN_PROGRESS | Error API, standarisasi #9 |
 | 9.2 | IN_PROGRESS | run_id lokal, korelasi event #9 |

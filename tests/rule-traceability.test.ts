@@ -19,7 +19,10 @@ import {
   RULE_SET_VERSION,
 } from "@/lib/rules/rule-metadata";
 
-describe("rule-metadata traceability contract (#7 / §4.2)", () => {
+const PMK37_MARKETPLACE_PRESS_RELEASE_URL =
+  "https://pajak.go.id/id/siaran-pers/pemungutan-pph-pasal-22-melalui-marketplace-mulai-dilaksanakan-1-oktober-2026";
+
+describe("rule-metadata static contract & regulatory sources (#7 / §4.2)", () => {
   it("lists all five deterministic rules marked as simulation with version tags and pending #8 integration", () => {
     const rules = listRuleMetadata();
     expect(rules).toHaveLength(5);
@@ -29,17 +32,18 @@ describe("rule-metadata traceability contract (#7 / §4.2)", () => {
       expect(rule.isSimulation).toBe(true);
       expect(rule.version).toMatch(/^\d+\.\d+\.\d+-sim$/);
       expect(rule.simulationCaveats.length).toBeGreaterThan(0);
-      // Integrasi metadata ke AuditFinding masih menunggu Issue #8.
+      // Integrasi metadata ke AuditFinding tetap di luar cakupan #7 (menunggu Issue #8).
       expect(rule.findingIntegrationStatus).toBe("PENDING_ISSUE_8");
     }
   });
 
-  it("keeps authoritative source links and dates for rules with legal bases", () => {
+  it("keeps authoritative source links and separates PMK 37/2025 effective date from marketplace collection start date", () => {
     const r1 = getRuleMetadata("RULE_1_ADMIN_DISCOUNT");
     expect(r1.hasAuthoritativeBase).toBe(true);
     expect(r1.verificationStatus).toBe("SIMULATED_PARTIAL");
     expect(r1.enactedDate).toBe("2026-06-15");
     expect(r1.effectiveDate).toBe("2026-12-17");
+    expect(r1.marketplaceCollectionStartDate).toBeNull();
     expect(r1.officialSourceUrls.some((u) => u.includes("peraturan.go.id"))).toBe(true);
     expect(r1.collectionExemptionConditions.length).toBeGreaterThan(0);
     expect(r1.objectExemptions.length).toBeGreaterThan(0);
@@ -50,10 +54,23 @@ describe("rule-metadata traceability contract (#7 / §4.2)", () => {
     expect(r4.verificationStatus).toBe("VERIFIED_BASE_SIMULATED_LOGIC");
     expect(r4.enactedDate).toBe("2025-06-11");
     expect(r4.effectiveDate).toBe("2025-07-14");
+    expect(r4.marketplaceDesignationDate).toBe("2026-09-24");
+    expect(r4.marketplaceCollectionStartDate).toBe("2026-10-01");
+    expect(r4.marketplaceCollectionStartDate).not.toBe(r4.effectiveDate);
     expect(r4.officialSourceUrls).toContain(
       "https://www.pajak.go.id/id/peraturan/QZdnBJmdY4-37-tahun-2025"
     );
     expect(r4.officialSourceUrls.some((u) => u.includes("jdih.kemenkeu.go.id"))).toBe(true);
+    expect(r4.officialSourceUrls).toContain(PMK37_MARKETPLACE_PRESS_RELEASE_URL);
+    expect(r4.designatedMarketplaceCollectors).toEqual([
+      "PT Shopee International Indonesia",
+      "PT Global Digital Niaga Tbk",
+      "PT Tokopedia",
+      "PT Ecart Webportal Indonesia",
+    ]);
+    expect(r4.marketplaceCoverageNote).toContain(
+      "Tidak semua marketplace otomatis tercakup"
+    );
   });
 
   it("separates PMK 37/2025 exemption conditions, object exemptions, and calculation base exclusions", () => {
@@ -94,60 +111,13 @@ describe("rule-metadata traceability contract (#7 / §4.2)", () => {
     expect(semantics?.underlyingTaxLiabilityNote).toContain("tetap terutang PPh");
   });
 
-  it("documents same-revenue PMK 37/2025 statement-present vs statement-absent fixtures without changing radar formula", () => {
-    const r4 = getRuleMetadata("RULE_4_PMK37_TAX_RADAR");
-
-    // Fixture sintetis pada omzet yang sama persis (Rp450.000.000 <= Rp500.000.000)
-    // untuk menegaskan perbedaan arah kondisi surat pernyataan Pasal 6 ayat (2)
-    // sementara fungsi simulasi evaluateTaxThresholdRadar belum menerima status surat.
-    const sameRevenueFixtures = [
-      {
-        ruleVersion: r4.version,
-        taxpayerType: "INDIVIDUAL",
-        ytdPriorIdr: 400_000_000,
-        batchGrossIdr: 50_000_000,
-        statementSubmitted: true,
-        expectedCollectionRule: r4.statementConditionSemantics?.whenStatementSubmitted,
-        expectedPlatformCollectsPph22: false,
-      },
-      {
-        ruleVersion: r4.version,
-        taxpayerType: "INDIVIDUAL",
-        ytdPriorIdr: 400_000_000,
-        batchGrossIdr: 50_000_000,
-        statementSubmitted: false,
-        expectedCollectionRule: r4.statementConditionSemantics?.whenStatementMissing,
-        expectedPlatformCollectsPph22: true,
-      },
-    ] as const;
-
-    for (const fixture of sameRevenueFixtures) {
-      expect(fixture.ruleVersion).toBe("1.0.0-sim");
-      const radar = evaluateTaxThresholdRadar(
-        fixture.ytdPriorIdr,
-        fixture.batchGrossIdr
-      );
-      expect(radar.ytd_total_revenue_idr).toBe(450_000_000);
-      expect(radar.tax_status).toBe("APPROACHING_THRESHOLD");
-      expect(radar.estimated_pph22_idr).toBe(0);
-    }
-
-    expect(sameRevenueFixtures[0].expectedPlatformCollectsPph22).toBe(false);
-    expect(sameRevenueFixtures[1].expectedPlatformCollectsPph22).toBe(true);
-    expect(sameRevenueFixtures[0].expectedCollectionRule).toContain(
-      "Pasal 10 ayat (1) huruf a"
-    );
-    expect(sameRevenueFixtures[1].expectedCollectionRule).toContain(
-      "Pasal 7 ayat (1)–(2)"
-    );
-  });
-
   it("tracks platform policy URLs, dates, verification status, and caveats for Rule 2 without fabricating legal bases", () => {
     const r2 = getRuleMetadata("RULE_2_COD_RETURN");
     expect(r2.hasAuthoritativeBase).toBe(false);
     expect(r2.officialSourceUrls).toEqual([]);
     expect(r2.enactedDate).toBeNull();
     expect(r2.effectiveDate).toBeNull();
+    expect(r2.marketplaceCollectionStartDate).toBeNull();
     expect(r2.platformPolicySources.length).toBeGreaterThanOrEqual(4);
 
     for (const source of r2.platformPolicySources) {
@@ -183,10 +153,93 @@ describe("rule-metadata traceability contract (#7 / §4.2)", () => {
       expect(rule.officialSourceUrls).toEqual([]);
       expect(rule.enactedDate).toBeNull();
       expect(rule.effectiveDate).toBeNull();
+      expect(rule.marketplaceCollectionStartDate).toBeNull();
+      expect(rule.marketplaceDesignationDate).toBeNull();
+      expect(rule.designatedMarketplaceCollectors).toEqual([]);
+      expect(rule.marketplaceCoverageNote).toBeNull();
     }
   });
 
-  it("traces concrete versioned boundary examples for thresholds, discounts, and rounding", () => {
+  it("mirrors audit-rules.ts constants without drifting parameters", () => {
+    expect(getRuleMetadata("RULE_1_ADMIN_DISCOUNT").parameters).toEqual({
+      shopee_base_admin_bps: SHOPEE_BASE_ADMIN_BPS,
+      shopee_discounted_admin_bps: SHOPEE_DISCOUNTED_ADMIN_BPS,
+      tiktok_base_admin_bps: TIKTOK_BASE_ADMIN_BPS,
+      tiktok_discounted_admin_bps: TIKTOK_DISCOUNTED_ADMIN_BPS,
+    });
+
+    expect(getRuleMetadata("RULE_4_PMK37_TAX_RADAR").parameters).toEqual({
+      approaching_threshold_idr: PMK37_APPROACHING_THRESHOLD_IDR,
+      threshold_idr: PMK37_THRESHOLD_IDR,
+      pph22_bps: PMK37_PPH22_BPS,
+    });
+
+    expect(getRuleMetadata("RULE_5_MARGIN_EROSION").parameters).toEqual({
+      default_target_margin_bps: DEFAULT_TARGET_MARGIN_BPS,
+      price_rounding_step_idr: PRICE_ROUNDING_STEP_IDR,
+    });
+  });
+});
+
+describe("declarative policy fixtures — metadata contract only, NOT live statement evaluation (#7)", () => {
+  it("documents same-revenue PMK 37/2025 statement-present vs statement-absent expectations while confirming current simulation ignores statement status", () => {
+    const r4 = getRuleMetadata("RULE_4_PMK37_TAX_RADAR");
+
+    // Fixture deklaratif (bukan tes perhitungan status surat pada audit-rules.ts):
+    // keduanya memiliki omzet sama persis (Rp450.000.000 <= Rp500.000.000),
+    // namun hanya berbeda status surat pernyataan Pasal 6 ayat (2).
+    const sameRevenueFixtures = [
+      {
+        ruleVersion: r4.version,
+        taxpayerType: "INDIVIDUAL",
+        ytdPriorIdr: 400_000_000,
+        batchGrossIdr: 50_000_000,
+        statementSubmitted: true,
+        expectedCollectionRule: r4.statementConditionSemantics?.whenStatementSubmitted,
+        expectedPlatformCollectsPph22: false,
+      },
+      {
+        ruleVersion: r4.version,
+        taxpayerType: "INDIVIDUAL",
+        ytdPriorIdr: 400_000_000,
+        batchGrossIdr: 50_000_000,
+        statementSubmitted: false,
+        expectedCollectionRule: r4.statementConditionSemantics?.whenStatementMissing,
+        expectedPlatformCollectsPph22: true,
+      },
+    ] as const;
+
+    // Arah kebijakan pada metadata berbeda tergantung status surat.
+    expect(sameRevenueFixtures[0].expectedPlatformCollectsPph22).toBe(false);
+    expect(sameRevenueFixtures[1].expectedPlatformCollectsPph22).toBe(true);
+    expect(sameRevenueFixtures[0].expectedCollectionRule).toContain(
+      "Pasal 10 ayat (1) huruf a"
+    );
+    expect(sameRevenueFixtures[1].expectedCollectionRule).toContain(
+      "Pasal 7 ayat (1)–(2)"
+    );
+
+    // Keterbatasan simulasi saat ini: evaluateTaxThresholdRadar belum menerima
+    // status surat pernyataan, jenis WP, SKB, atau pemisahan PPN/PPnBM sehingga
+    // kedua fixture menghasilkan keluaran numerik yang sama.
+    const radarOutputs = sameRevenueFixtures.map((fixture) => {
+      expect(fixture.ruleVersion).toBe("1.0.0-sim");
+      return evaluateTaxThresholdRadar(
+        fixture.ytdPriorIdr,
+        fixture.batchGrossIdr
+      );
+    });
+    expect(radarOutputs[0]).toEqual(radarOutputs[1]);
+    expect(radarOutputs[0]).toMatchObject({
+      ytd_total_revenue_idr: 450_000_000,
+      tax_status: "APPROACHING_THRESHOLD",
+      estimated_pph22_idr: 0,
+    });
+  });
+});
+
+describe("live calculation checks against audit-rules.ts simulation (#7)", () => {
+  it("evaluates concrete versioned boundaries for discounts, PMK 37/2025 radar, and Rp500 rounding", () => {
     const r1 = getRuleMetadata("RULE_1_ADMIN_DISCOUNT");
     const r4 = getRuleMetadata("RULE_4_PMK37_TAX_RADAR");
     const r5 = getRuleMetadata("RULE_5_MARGIN_EROSION");
@@ -223,25 +276,5 @@ describe("rule-metadata traceability contract (#7 / §4.2)", () => {
     expect(r5.version).toBe("1.0.0-sim");
     expect(roundUpToStep(500, r5.parameters.price_rounding_step_idr)).toBe(500);
     expect(roundUpToStep(501, r5.parameters.price_rounding_step_idr)).toBe(1_000);
-  });
-
-  it("mirrors audit-rules.ts constants without drifting parameters", () => {
-    expect(getRuleMetadata("RULE_1_ADMIN_DISCOUNT").parameters).toEqual({
-      shopee_base_admin_bps: SHOPEE_BASE_ADMIN_BPS,
-      shopee_discounted_admin_bps: SHOPEE_DISCOUNTED_ADMIN_BPS,
-      tiktok_base_admin_bps: TIKTOK_BASE_ADMIN_BPS,
-      tiktok_discounted_admin_bps: TIKTOK_DISCOUNTED_ADMIN_BPS,
-    });
-
-    expect(getRuleMetadata("RULE_4_PMK37_TAX_RADAR").parameters).toEqual({
-      approaching_threshold_idr: PMK37_APPROACHING_THRESHOLD_IDR,
-      threshold_idr: PMK37_THRESHOLD_IDR,
-      pph22_bps: PMK37_PPH22_BPS,
-    });
-
-    expect(getRuleMetadata("RULE_5_MARGIN_EROSION").parameters).toEqual({
-      default_target_margin_bps: DEFAULT_TARGET_MARGIN_BPS,
-      price_rounding_step_idr: PRICE_ROUNDING_STEP_IDR,
-    });
   });
 });

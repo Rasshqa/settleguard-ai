@@ -64,6 +64,24 @@ export interface RuleMetadata {
   platformPolicySources: readonly PolicySourceReference[];
   enactedDate: string | null;
   effectiveDate: string | null;
+  /**
+   * Tanggal mulai pelaksanaan pemungutan melalui marketplace (jika terpisah dari tanggal berlaku regulasi).
+   * Contoh PMK 37/2025: regulasi berlaku 2025-07-14, pemungutan marketplace dimulai 2026-10-01.
+   */
+  marketplaceCollectionStartDate: string | null;
+  /**
+   * Tanggal Keputusan Dirjen Pajak tentang penunjukan penyelenggara PMSE pemungut (bila ada).
+   */
+  marketplaceDesignationDate: string | null;
+  /**
+   * Daftar penyelenggara PMSE yang secara eksplisit disebut telah ditunjuk pada sumber resmi.
+   * Daftar ini tidak mengklaim seluruh marketplace otomatis tercakup.
+   */
+  designatedMarketplaceCollectors: readonly string[];
+  /**
+   * Penegasan batas cakupan pemungut marketplace (agar tidak disimpulkan berlaku untuk semua marketplace).
+   */
+  marketplaceCoverageNote: string | null;
   parameters: Readonly<Record<string, number>>;
   /**
    * Syarat agar pengecualian pemungutan/diskon berlaku (BUKAN daftar "lewati otomatis").
@@ -109,6 +127,10 @@ export const RULE_METADATA: Readonly<Record<RuleId, RuleMetadata>> = {
     platformPolicySources: [],
     enactedDate: "2026-06-15",
     effectiveDate: "2026-12-17",
+    marketplaceCollectionStartDate: null,
+    marketplaceDesignationDate: null,
+    designatedMarketplaceCollectors: [],
+    marketplaceCoverageNote: null,
     parameters: {
       shopee_base_admin_bps: SHOPEE_BASE_ADMIN_BPS,
       shopee_discounted_admin_bps: SHOPEE_DISCOUNTED_ADMIN_BPS,
@@ -208,6 +230,10 @@ export const RULE_METADATA: Readonly<Record<RuleId, RuleMetadata>> = {
     ],
     enactedDate: null,
     effectiveDate: null,
+    marketplaceCollectionStartDate: null,
+    marketplaceDesignationDate: null,
+    designatedMarketplaceCollectors: [],
+    marketplaceCoverageNote: null,
     parameters: {
       expected_admin_fee_idr: 0,
       expected_shipping_fee_idr: 0,
@@ -238,6 +264,10 @@ export const RULE_METADATA: Readonly<Record<RuleId, RuleMetadata>> = {
     platformPolicySources: [],
     enactedDate: null,
     effectiveDate: null,
+    marketplaceCollectionStartDate: null,
+    marketplaceDesignationDate: null,
+    designatedMarketplaceCollectors: [],
+    marketplaceCoverageNote: null,
     parameters: {},
     collectionExemptionConditions: [],
     objectExemptions: [],
@@ -263,10 +293,21 @@ export const RULE_METADATA: Readonly<Record<RuleId, RuleMetadata>> = {
       "https://www.pajak.go.id/id/peraturan/QZdnBJmdY4-37-tahun-2025",
       "https://www.jdih.kemenkeu.go.id/api/download/03b5aa58-a359-44cc-b883-af9a634caced/37%20Tahun%202025.pdf",
       "https://www.jdih.kemenkeu.go.id/api/download/ca01c2bc-8e46-4509-a7a5-a5ca13f84599/2025pmkeuangan037.pdf#page=7",
+      "https://pajak.go.id/id/siaran-pers/pemungutan-pph-pasal-22-melalui-marketplace-mulai-dilaksanakan-1-oktober-2026",
     ],
     platformPolicySources: [],
     enactedDate: "2025-06-11",
     effectiveDate: "2025-07-14",
+    marketplaceCollectionStartDate: "2026-10-01",
+    marketplaceDesignationDate: "2026-09-24",
+    designatedMarketplaceCollectors: [
+      "PT Shopee International Indonesia",
+      "PT Global Digital Niaga Tbk",
+      "PT Tokopedia",
+      "PT Ecart Webportal Indonesia",
+    ],
+    marketplaceCoverageNote:
+      "Tidak semua marketplace otomatis tercakup sebagai pemungut PPh Pasal 22. Menurut Siaran Pers DJP SP-23/2026 (2 Oktober 2026), pemungutan mulai 1 Oktober 2026 dilaksanakan oleh empat penyelenggara PMSE yang ditunjuk melalui Keputusan Dirjen Pajak tanggal 24 September 2026. Penunjukan entitas lain harus diverifikasi terhadap keputusan DJP tersendiri.",
     parameters: {
       approaching_threshold_idr: PMK37_APPROACHING_THRESHOLD_IDR,
       threshold_idr: PMK37_THRESHOLD_IDR,
@@ -305,6 +346,7 @@ export const RULE_METADATA: Readonly<Record<RuleId, RuleMetadata>> = {
       "Simulasi menghitung 50 bps atas kelebihan kumulatif (Math.floor), bukan pemungutan per dokumen tagihan oleh PMSE.",
       "Fungsi evaluateTaxThresholdRadar saat ini belum menerima input status surat pernyataan Pasal 6 ayat (2), jenis Wajib Pajak, SKB, maupun pemisahan PPN/PPnBM.",
       "Teks batang tubuh Pasal 6–10 di pajak.go.id tidak mencantumkan kata 'meterai'; kewajiban bea meterai pada dokumen pernyataan perlu diverifikasi terpisah terhadap Lampiran dan UU Bea Meterai.",
+      "PMK 37/2025 mulai berlaku 14 Juli 2025, sedangkan pelaksanaan pemungutan melalui marketplace dimulai 1 Oktober 2026 hanya untuk penyelenggara PMSE yang ditunjuk DJP (SP-23/2026); jangan menganggap semua marketplace otomatis tercakup.",
       "Jangan menjumlahkan estimated_pph22_idr lintas batch karena omzet sebelumnya dapat terhitung ulang.",
     ],
     findingIntegrationStatus: "PENDING_ISSUE_8",
@@ -320,6 +362,10 @@ export const RULE_METADATA: Readonly<Record<RuleId, RuleMetadata>> = {
     platformPolicySources: [],
     enactedDate: null,
     effectiveDate: null,
+    marketplaceCollectionStartDate: null,
+    marketplaceDesignationDate: null,
+    designatedMarketplaceCollectors: [],
+    marketplaceCoverageNote: null,
     parameters: {
       default_target_margin_bps: DEFAULT_TARGET_MARGIN_BPS,
       price_rounding_step_idr: PRICE_ROUNDING_STEP_IDR,

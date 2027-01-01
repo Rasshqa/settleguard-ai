@@ -66,14 +66,28 @@
 
 ### 4. `RULE_4_PMK37_TAX_RADAR` — Radar Ambang PPh 22 Rp500 Juta
 
-- **Sumber otoritatif (diakses `2026-12-31`):**
+- **Sumber otoritatif (diakses `2026-12-31` & `2027-01-01`):**
   - Teks resmi peraturan DJP (HTTP 200, Pasal 6, 7, 8, dan 10 diverifikasi langsung): [PMK No. 37 Tahun 2025 — Direktorat Jenderal Pajak](https://www.pajak.go.id/id/peraturan/QZdnBJmdY4-37-tahun-2025)
   - Abstrak resmi: [PMK No. 37 Tahun 2025 — JDIH Kemenkeu](https://www.jdih.kemenkeu.go.id/api/download/03b5aa58-a359-44cc-b883-af9a634caced/37%20Tahun%202025.pdf)
   - Teks PDF resmi: [PMK No. 37 Tahun 2025 (Pasal 6–8) — JDIH Kemenkeu](https://www.jdih.kemenkeu.go.id/api/download/ca01c2bc-8e46-4509-a7a5-a5ca13f84599/2025pmkeuangan037.pdf#page=7)
+  - Siaran pers pelaksanaan pemungutan marketplace (HTTP 200, diakses `2027-01-01`, dipublikasikan `2 Oktober 2026`, tertanggal Jakarta `1 Oktober 2026`, lampiran `SP-23_2026`): [Pemungutan PPh Pasal 22 Melalui Marketplace Mulai Dilaksanakan 1 Oktober 2026 — Direktorat Jenderal Pajak](https://pajak.go.id/id/siaran-pers/pemungutan-pph-pasal-22-melalui-marketplace-mulai-dilaksanakan-1-oktober-2026)
   - *Catatan tautan:* URL penjelasan DJP `https://pajak.go.id/en/node/117021` mengembalikan **HTTP 404** saat diakses langsung pada `2026-12-31`, sehingga verifikasi pasal mengacu pada halaman teks resmi DJP di atas bersama PDF JDIH Kemenkeu.
-- **Tanggal penetapan & berlaku:**
-  - Ditetapkan: **11 Juni 2025**
-  - Diundangkan & berlaku resmi: **14 Juli 2025**
+- **Pemisahan tanggal regulasi vs pelaksanaan pemungutan marketplace:**
+
+| Tahap | Tanggal | Field Metadata (`rule-metadata.ts`) | Sumber & Keterangan |
+| :--- | :--- | :--- | :--- |
+| Penetapan PMK 37/2025 | **11 Juni 2025** | `enactedDate: "2025-06-11"` | PMK No. 37 Tahun 2025 |
+| Mulai berlaku PMK 37/2025 | **14 Juli 2025** | `effectiveDate: "2025-07-14"` | PMK No. 37 Tahun 2025 (pengundangan & berlaku) |
+| Penunjukan 4 penyelenggara PMSE | **24 September 2026** | `marketplaceDesignationDate: "2026-09-24"` | Keputusan Direktur Jenderal Pajak (dirujuk SP-23/2026) |
+| Mulai pelaksanaan pemungutan marketplace | **1 Oktober 2026** | `marketplaceCollectionStartDate: "2026-10-01"` | Siaran Pers DJP SP-23/2026 (sebelumnya diberi waktu penyesuaian s.d. `31 Oktober 2026`; penyesuaian waktu tidak mengubah substansi PMK 37/2025) |
+
+- **Batas cakupan pemungut marketplace (BUKAN otomatis semua marketplace):**
+  - Berdasarkan SP-23/2026, pemungutan PPh Pasal 22 mulai 1 Oktober 2026 dilaksanakan oleh **empat penyelenggara PMSE yang telah ditunjuk** melalui Keputusan Dirjen Pajak tanggal 24 September 2026 (`designatedMarketplaceCollectors`):
+    1. PT Shopee International Indonesia
+    2. PT Global Digital Niaga Tbk
+    3. PT Tokopedia
+    4. PT Ecart Webportal Indonesia
+  - **Jangan mengklaim semua marketplace otomatis tercakup.** Platform atau entitas lain baru wajib memungut apabila ditunjuk secara resmi melalui Keputusan Dirjen Pajak. Untuk **TikTok Shop**, status cakupan sebagai pemungut tidak diasumsikan otomatis dan harus diverifikasi tersendiri terhadap keputusan penunjukan DJP (termasuk apakah transaksi diproses melalui entitas PT Tokopedia yang ditunjuk atau entitas berbeda).
 - **Pemisahan tegas (Pasal 6, 7, 8, dan 10 PMK 37/2025):**
 
 | Kategori | Field di `rule-metadata.ts` | Dasar Pasal | Isi Utama |
@@ -121,7 +135,13 @@ Temuan pembacaan pada `src/lib/documents/pdf-generator.ts` (tidak diubah di #7):
 
 ## Kontrak Metadata & Versi Aturan
 
-Metadata terstruktur tersedia di `src/lib/rules/rule-metadata.ts` (mengimpor konstanta langsung dari `audit-rules.ts` tanpa mengubah rumus) dan diuji oleh `tests/rule-traceability.test.ts`. Status integrasi ke objek `AuditFinding` adalah `PENDING_ISSUE_8` — akan dipasang pada **Issue #8** (bukti Audit Finding) dan dikonsumsi di **Issue #11** (rekonsiliasi dashboard).
+Metadata terstruktur tersedia di `src/lib/rules/rule-metadata.ts` (mengimpor konstanta langsung dari `audit-rules.ts` tanpa mengubah rumus) dan diuji oleh `tests/rule-traceability.test.ts` yang dipisahkan menjadi tiga kelompok tegas:
+
+1. **Kontrak metadata statis & sumber resmi:** memeriksa versi, tanggal regulasi vs tanggal mulai pemungutan marketplace, daftar PMSE yang ditunjuk (tanpa klaim universal), tautan kebijakan platform bertanggal, dan keselarasan konstanta.
+2. **Fixture kebijakan deklaratif (tidak dieksekusi oleh `audit-rules.ts`):** pasangan fixture omzet sama (`Rp450.000.000`) dengan status surat pernyataan Pasal 6 ayat (2) tersedia vs absen. Tes ini hanya mendokumentasikan kontrak aturan dan menegaskan bahwa `evaluateTaxThresholdRadar` belum menerima status surat pernyataan.
+3. **Pemeriksaan perhitungan nyata pada fungsi simulasi `audit-rules.ts`:** menguji batas aktual `getDiscountedAdminBps`, `evaluateTaxThresholdRadar` (±1 di sekitar ambang dan PPh 22 Rp1 pertama), serta `roundUpToStep` menggunakan parameter dari metadata versi `1.0.0-sim`.
+
+Status integrasi ke objek `AuditFinding` adalah `PENDING_ISSUE_8` — akan dipasang pada **Issue #8** (bukti Audit Finding) dan dikonsumsi di **Issue #11** (rekonsiliasi dashboard).
 
 ## Syarat Sebelum Penggunaan Data Merchant Nyata
 

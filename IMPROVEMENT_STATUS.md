@@ -30,8 +30,8 @@ Snapshot Phase 0. Bukti lokal mencakup pekerjaan yang belum digabung. DONE lokal
 | 8.3 | IN_PROGRESS | Fallback lokal, simulasi outage #6 dan #15 |
 | 8.4 | IN_PROGRESS | Verify workflow #1, perbaikan dependensi [#26](docs/team/DEPENDENCIES.md), evaluasi rilis #13 |
 | 8.5 | DONE | Demo sintetis lokal, CSV dan unduhan. Bukti juri tambahan #12 |
-| 9.1 | IN_PROGRESS | Error API, standarisasi #9 |
-| 9.2 | IN_PROGRESS | run_id lokal, korelasi event #9 |
+| 9.1 | IN_PROGRESS | Error API #9. [Upload](src/app/api/v1/audits/upload/route.ts) #13 membatasi log 500 ke kategori, ID dan SQLSTATE yang dikenal. [Tes sintetis](tests/upload-diagnostics.test.ts) mencakup skema, koneksi, timeout dan kode asing. |
+| 9.2 | IN_PROGRESS | run_id lokal, korelasi event #9. Header X-Correlation-ID menghubungkan respons 500 upload dengan log server #13. Korelasi lintas tahap masih terbuka. |
 | 9.3 | IN_PROGRESS | .env.example dan CI lokal tanpa provider. Batas publik #2 |
 | 9.4 | IN_PROGRESS | Referensi batch dan rule, provenance #6 dan #8 |
 | 10–11 | IN_PROGRESS | Urutan TASK_MAP dan keputusan freeze #13 |

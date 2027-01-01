@@ -24,10 +24,16 @@ Rashqa menetapkan pembagian peran dan batas freeze. Kepemilikan tiket tidak memb
 
 Astra mengintegrasikan pekerjaan lokal untuk proposal, transaksi, verifikasi, log dan pemulihan checkpoint beserta penyesuaian drawer. Rashqa mengizinkan integrasi lintas peran agar pengujian dapat berlanjut. Regresi gagal sebelum patch ketika draft masih dapat ditimpa. Setelah patch, 95 tes lulus dengan PostgreSQL lokal, termasuk dua pemanggil bersamaan dan gangguan sebelum serta sesudah commit. Review manusia belum tercatat.
 
+## #38 · Rashqa
+
+Codex membantu mendesain beranda, navigasi, laporan contoh, status perhitungan dan kesiapan tombol tinjauan. Maskot dibuat dengan OpenAI ImageGen, lalu dikonversi ke WebP. Instruksi manusia meminta perbaikan UI dan pemeriksaan desktop serta ponsel dilakukan otomatis melalui Chromium. [Bukti uji dengan data sintetis](qa/demo-ui/README.md). Review dan penjelasan mandiri oleh manusia masih menunggu.
+
 ## #9 · Rashqa
 
 Astra menambahkan kontrak SSE, pembatasan payload, reconnect console dan tes event dengan PostgreSQL lokal. Tes gagal saat ID proses belum ada, lalu 96/96 tes lulus setelah perubahan. Review manusia belum tercatat.
 
 ## #16 · Rashqa
 
-Codex membantu menyusun ADR 0006, migrasi, API identitas dan keanggotaan, pemeriksaan akses di server dan tes regresi. Tes persiapan upload menemukan cookie demo ikut terbit untuk merchant. Setelah perbaikan, 7/7 tes akses dan 131/131 tes repo lulus dengan PostgreSQL lokal. Uji HTTP build lokal mencakup verifikasi, login, pembuatan toko, upload dan penolakan cookie lama setelah logout. Email dan Google memakai stub. Review manusia menunggu.
+Codex membantu menyusun ADR 0006, migrasi, API identitas dan keanggotaan, pemeriksaan akses di server dan tes regresi. Tes persiapan upload menemukan cookie demo ikut terbit untuk merchant. Setelah perbaikan, 7/7 tes akses dan 131/131 tes repo lulus dengan PostgreSQL lokal. Uji HTTP build lokal mencakup verifikasi, login, pembuatan toko, upload dan penolakan cookie lama setelah logout. Email dan Google memakai stub. Arsa menyetujui revisi awal pada [PR #36](https://github.com/Rasshqa/settleguard-ai/pull/36).
+
+Rashqa meminta sinkronisasi #16 setelah #39. Codex menggabungkan main ke kandidat PR di worktree terisolasi dan memeriksa hasil integrasi upload. Sebanyak 25/25 tes terarah dan 132/132 tes repo lulus. Uji lokal tambahan mencakup 56 pemeriksaan HTTP dengan dua toko sintetis, tiga peran dan email simulasi. Chromium membuka demo dari beranda 390 px serta pilihan variasi kolom 1280 px sampai keputusan pertama, muat ulang dan unduhan PDF. Penjelasan Rashqa dan pemeriksaan manusia atas hasil integrasi masih menunggu.

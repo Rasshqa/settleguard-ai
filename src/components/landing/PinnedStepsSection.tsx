@@ -1,8 +1,9 @@
 "use client";
 
+import { HeroScene3D } from "./HeroScene3D";
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, m } from "framer-motion";
-import { Calculator, CheckCircle2, FileDown, Upload } from "lucide-react";
+import { AnimatePresence, m, useScroll, useMotionValueEvent } from "framer-motion";
+import { Box, List, Calculator, CheckCircle2, FileDown, FileSpreadsheet } from "lucide-react";
 import { EASE_OUT_EXPO } from "./LandingMotionProvider";
 
 interface StepItem {
@@ -14,73 +15,78 @@ interface StepItem {
   previewTitle: string;
   previewMeta: string;
   previewRows: Array<{ label: string; value: string; highlight?: boolean }>;
-  Icon: typeof Upload;
+  Icon: typeof FileSpreadsheet;
 }
 
 const STEPS: StepItem[] = [
   {
     number: "01",
-    label: "Unggah Laporan",
-    title: "Unggah laporan penjualan dari toko Anda",
+    label: "Pilih data",
+    title: "Mulai dari laporan contoh",
     description:
-      "Masukkan file CSV atau Excel dari Shopee maupun TikTok Shop. Susunan kolom yang berbeda tetap terbaca otomatis tanpa perlu merapikan file secara manual.",
+      "Gunakan 25 pesanan simulasi untuk melihat potongan tiap toko. Pilih variasi kolom di ruang kerja untuk mencoba format laporan lain.",
     bullets: [
-      "Bisa tambah foto resi atau timbangan paket (opsional)",
-      "Ubah nama toko dan modal rata-rata sesuai kondisi asli",
-      "Atau langsung coba dengan data contoh bawaan",
+      "Pakai data yang sudah tersedia tanpa mendaftar",
+      "Lihat contoh resi dan foto timbangan",
     ],
-    previewTitle: "Laporan Masuk",
-    previewMeta: "25 pesanan · Format dikenali",
+    previewTitle: "Laporan penjualan",
+    previewMeta: "Contoh simulasi",
     previewRows: [
-      { label: "Sumber toko", value: "Shopee & TikTok Shop" },
+      { label: "Marketplace", value: "Shopee & TikTok Shop" },
       { label: "Susunan kolom", value: "Cocok otomatis" },
-      { label: "Foto resi & timbangan", value: "3 foto terlampir" },
+      { label: "Bukti pengiriman", value: "3 foto contoh" },
     ],
-    Icon: Upload,
+    Icon: FileSpreadsheet,
   },
   {
     number: "02",
-    label: "Cek Otomatis",
-    title: "Sistem menghitung setiap selisih sampai Rupiah bulat",
+    label: "Cek selisih",
+    title: "Telusuri selisih per pesanan",
     description:
-      "Tidak ada perkiraan kasar. Setiap pesanan diperiksa satu per satu terhadap diskon admin UMKM, aturan retur COD, berat pengiriman, margin produk, dan batas pajak tahunan Rp500 juta.",
+      "Setiap potongan dibandingkan dengan tarif simulasi. Buka detail pesanan untuk menelusuri asal selisih dan melihat bukti yang tersedia.",
     bullets: [
-      "Selisih dihitung dengan angka bulat tanpa kesalahan desimal",
-      "Angka pada draf surat dicocokkan ulang (selisih Rp0)",
-      "Peringatan dini saat omzet mendekati batas bebas pajak",
+      "Cek biaya admin, retur COD, dan ongkir",
+      "Lihat produk yang marginnya di bawah target",
+      "Pantau omzet kumulatif dalam simulasi pajak",
     ],
-    previewTitle: "Hasil Pengecekan",
-    previewMeta: "Verifikasi · Selisih Rp0",
+    previewTitle: "Contoh perhitungan",
+    previewMeta: "Contoh simulasi",
     previewRows: [
       { label: "Potongan admin kelebihan", value: "Terdeteksi otomatis", highlight: true },
       { label: "Ongkir & biaya retur COD", value: "Dihitung ulang" },
-      { label: "Posisi batas pajak Rp500 jt", value: "96% terpakai", highlight: true },
+      { label: "Pantauan omzet", value: "Simulasi tahunan", highlight: true },
     ],
     Icon: Calculator,
   },
   {
     number: "03",
-    label: "Setujui & Unduh",
-    title: "Anda tinjau, setujui, lalu unduh dokumen siap pakai",
+    label: "Tinjau",
+    title: "Tinjau draf sebelum mengunduh",
     description:
-      "Sistem tidak mengirim klaim atau mengubah harga secara diam-diam. Anda memeriksa hasil per langkah, boleh mengubah rincian bila perlu, lalu mengunduh dokumen begitu disetujui.",
+      "Periksa angka dan bukti, lalu setujui, edit, atau tolak usulan. Kamu yang menentukan apakah dokumen akan digunakan.",
     bullets: [
-      "Langkah 1: Surat Klaim Marketplace (format PDF)",
-      "Langkah 2: Surat Pernyataan Pajak (format PDF)",
-      "Langkah 3: Daftar Harga Baru Produk (format CSV)",
+      "Unduh draf klaim dan simulasi pajak dalam format PDF",
+      "Simpan usulan harga produk dalam format CSV",
     ],
     previewTitle: "Dokumen Siap Diunduh",
     previewMeta: "3 dari 3 langkah selesai",
     previewRows: [
       { label: "1. Surat Klaim Marketplace", value: "PDF siap pakai" },
       { label: "2. Surat Pernyataan Pajak", value: "PDF siap pakai" },
-      { label: "3. Daftar Harga Produk Baru", value: "CSV siap unggah", highlight: true },
+      { label: "3. Usulan harga produk", value: "CSV siap unggah", highlight: true },
     ],
     Icon: FileDown,
   },
 ];
 
 export function PinnedStepsSection() {
+  const [showScene, setShowScene] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const section = useRef<HTMLElement>(null);
+  const { scrollYProgress } = useScroll({ target: section, offset: ["start end", "end start"] });
+  useMotionValueEvent(scrollYProgress, "change", latest => {
+    if (showScene) setProgress(latest);
+  });
   const [activeIndex, setActiveIndex] = useState(0);
   const [reduceMotion, setReduceMotion] = useState(false);
   const stepRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -97,7 +103,7 @@ export function PinnedStepsSection() {
   }, []);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !("IntersectionObserver" in window)) {
+    if (!window.matchMedia("(min-width: 64rem)").matches || !("IntersectionObserver" in window)) {
       return;
     }
 
@@ -131,30 +137,30 @@ export function PinnedStepsSection() {
   return (
     <section
       id="cara-kerja"
+      ref={section}
       aria-labelledby="cara-kerja-heading"
       className="border-b border-border-soft bg-cream"
     >
-      <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
-        <div className="max-w-2xl space-y-3 pb-10 sm:pb-14">
+      <div className="mx-auto max-w-[1248px] px-5 py-16 sm:px-8 sm:py-20">
+        <div className="max-w-2xl space-y-3 pb-9 sm:pb-11">
           <p className="font-mono text-xs font-bold tracking-wider text-muted uppercase">
-            Cara Kerja
+            Cara kerja
           </p>
           <h2
             id="cara-kerja-heading"
-            className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl"
+            className="text-3xl font-extrabold tracking-tight text-ink sm:text-5xl"
           >
-            Tiga langkah singkat, tanpa perlu paham istilah teknis.
+            Dari laporan ke bukti klaim.
           </h2>
           <p className="text-sm leading-relaxed text-muted sm:text-base">
-            Gulir halaman untuk melihat alur kerja dari unggah file sampai
-            dokumen siap diunduh.
+            Ikuti tiga langkah ini untuk melihat bagaimana data contoh diperiksa.
           </p>
         </div>
 
-        <div className="grid gap-10 lg:grid-cols-12 lg:gap-12">
-          <div className="hidden lg:col-span-5 lg:block">
-            <div className="sticky top-28 space-y-6">
-              <div className="flex items-center gap-2">
+        <div className="grid gap-8 lg:grid-cols-12 lg:gap-14">
+          <div className="min-w-0 lg:col-span-6">
+            <div className="space-y-3 lg:sticky lg:top-24">
+              <div className="flex flex-wrap items-center gap-2">
                 {STEPS.map((step, idx) => {
                   const isActive = idx === activeIndex;
                   const isPast = idx < activeIndex;
@@ -162,14 +168,18 @@ export function PinnedStepsSection() {
                     <button
                       key={step.number}
                       type="button"
+                      aria-pressed={isActive}
                       onClick={() => {
                         setActiveIndex(idx);
-                        stepRefs.current[idx]?.scrollIntoView({
-                          behavior: reduceMotion ? "auto" : "smooth",
-                          block: "center",
-                        });
+                        setShowScene(false);
+                        if (window.matchMedia("(min-width: 64rem)").matches) {
+                          stepRefs.current[idx]?.scrollIntoView({
+                            behavior: reduceMotion ? "auto" : "smooth",
+                            block: "center",
+                          });
+                        }
                       }}
-                      className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal ${
+                      className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal ${
                         isActive
                           ? "border-charcoal bg-charcoal text-lime"
                           : isPast
@@ -184,67 +194,85 @@ export function PinnedStepsSection() {
                 })}
               </div>
 
-              <div className="overflow-hidden rounded-3xl bg-charcoal p-7 text-white">
-                <div className="mb-6 flex items-center justify-between gap-3">
-                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-lime text-ink">
-                    <ActiveIcon className="h-5 w-5" aria-hidden="true" />
-                  </span>
-                  <span className="font-mono text-xs font-bold text-lime tabular-nums">
-                    Langkah {activeIndex + 1} / {STEPS.length}
-                  </span>
+              {showScene ? (
+                <div className="rounded-3xl border border-border-soft bg-cream-soft">
+                  <HeroScene3D scrollProgress={progress} />
                 </div>
+              ) : (
+                <div className="overflow-hidden rounded-3xl bg-charcoal p-5 text-white sm:p-7">
+                  <div className="mb-6 flex items-center justify-between gap-3">
+                    <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-lime text-ink">
+                      <ActiveIcon className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <span className="font-mono text-xs font-bold text-lime tabular-nums">
+                      Langkah {activeIndex + 1} / {STEPS.length}
+                    </span>
+                  </div>
 
-                <AnimatePresence mode="wait" initial={false}>
-                  <m.div
-                    key={currentStep.number}
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -10 }}
-                    transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
-                    className="space-y-5"
-                  >
-                    <div className="space-y-1">
-                      <p className="text-xl font-bold tracking-tight text-white">
-                        {currentStep.previewTitle}
-                      </p>
-                      <p className="text-xs font-medium text-zinc-300">
-                        {currentStep.previewMeta}
-                      </p>
-                    </div>
+                  <AnimatePresence mode="wait" initial={false}>
+                    <m.div
+                      key={currentStep.number}
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -10 }}
+                      transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
+                      className="space-y-5"
+                    >
+                      <div className="space-y-1">
+                        <p className="text-xl font-bold tracking-tight text-white">
+                          {currentStep.previewTitle}
+                        </p>
+                        <p className="text-xs font-medium text-zinc-300">
+                          {currentStep.previewMeta}
+                        </p>
+                      </div>
 
-                    <div className="divide-y divide-white/12 border-t border-white/12">
-                      {currentStep.previewRows.map((row) => (
-                        <div
-                          key={row.label}
-                          className="flex items-center justify-between gap-4 py-3 text-sm"
-                        >
-                          <span className="text-zinc-300">{row.label}</span>
-                          <span
-                            className={`text-right font-semibold ${
-                              row.highlight ? "text-lime" : "text-white"
-                            }`}
+                      <div className="divide-y divide-white/12 border-t border-white/12">
+                        {currentStep.previewRows.map((row) => (
+                          <div
+                            key={row.label}
+                            className="flex items-center justify-between gap-4 py-3 text-sm"
                           >
-                            {row.value}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </m.div>
-                </AnimatePresence>
+                            <span className="text-zinc-300">{row.label}</span>
+                            <span
+                              className={`text-right font-semibold ${
+                                row.highlight ? "text-lime" : "text-white"
+                              }`}
+                            >
+                              {row.value}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </m.div>
+                  </AnimatePresence>
 
-                <div className="mt-6 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
-                  <m.div
-                    animate={{ scaleX: (activeIndex + 1) / STEPS.length }}
-                    transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
-                    style={{ originX: 0 }}
-                    className="h-full w-full rounded-full bg-lime"
-                  />
+                  <div className="mt-6 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+                    <m.div
+                      animate={{ scaleX: (activeIndex + 1) / STEPS.length }}
+                      transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
+                      style={{ originX: 0 }}
+                      className="h-full w-full rounded-full bg-lime"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
+              <button
+                type="button"
+                className="inline-flex min-h-11 items-center gap-2 text-sm font-bold underline-offset-4 hover:underline"
+                aria-pressed={showScene}
+                onClick={() => {
+                  setProgress(scrollYProgress.get());
+                  setShowScene(!showScene);
+                }}
+              >
+                {showScene ? <List size={18} aria-hidden /> : <Box size={18} aria-hidden />}
+                {showScene ? "Kembali ke ringkasan" : reduceMotion ? "Lihat ilustrasi pemindaian" : "Lihat animasi pemindaian 3D"}
+              </button>
             </div>
           </div>
 
-          <div className="divide-y divide-border-soft lg:col-span-7">
+          <div className="divide-y divide-border-soft lg:col-span-6">
             {STEPS.map((step, idx) => {
               const Icon = step.Icon;
               const isActive = idx === activeIndex;
@@ -255,8 +283,8 @@ export function PinnedStepsSection() {
                   ref={(el) => {
                     stepRefs.current[idx] = el;
                   }}
-                  className={`py-10 transition-opacity duration-200 first:pt-0 lg:min-h-[56vh] lg:py-16 ${
-                    isActive ? "opacity-100" : "opacity-100 lg:opacity-65"
+                  className={`py-10 transition-opacity duration-200 first:pt-0 lg:min-h-[34vh] lg:py-12 ${
+                    isActive ? "opacity-100" : "opacity-100 lg:opacity-80"
                   }`}
                 >
                   <div className="space-y-4">

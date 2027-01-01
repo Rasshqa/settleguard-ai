@@ -22,3 +22,15 @@ NODE_PATH="$qa_tools/node_modules" CHROMIUM_PATH="$(command -v chromium)" node t
 ```
 
 Harness membuat tiga batch, memakai cookie sesi lokal, menunggu respons server, memeriksa hasil keputusan, unduhan dan rantai audit. Screenshot masuk ke .scratch/qa secara default. Periksa isi sebelum membagikan. Hentikan server setelah pengujian dan gunakan database sementara yang baru saat mengulang.
+
+### Login dan laporan merchant (#36)
+
+Gunakan database uji dan kunci provider kosong seperti di atas. Untuk pengujian development, ekspor `MERCHANT_ORIGIN=http://127.0.0.1:31590` di kedua terminal dan mulai dengan `npm run dev -- -H 127.0.0.1 -p 31590`. Untuk build production gunakan reverse proxy HTTPS lokal dan `MERCHANT_ORIGIN=https://127.0.0.1:31590` agar cookie Secure berfungsi. Jalankan dari root proyek.
+
+```bash
+NODE_PATH="$qa_tools/node_modules" CHROMIUM_PATH="$(command -v chromium)" node --import tsx tests/e2e/merchant.cjs
+```
+
+Harness membuat akun @example.test dengan stub email dan token sekali pakai serta tiga keanggotaan sementara. Chromium menguji login, Viewer, Owner CSV, Accountant XLSX, hasil WAITING_HITL dan logout. Gunakan QA_OUT untuk menyimpan screenshot formulir sintetis.
+
+Gunakan templat di /workspace. Satu baris per order_id unik, marketplace shopee atau tiktok_shop, tanggal teks YYYY-MM-DD, quantity positif, is_cod_return true/false atau 1/0. Kolom IDR wajib bilangan bulat hingga 12 digit. Hanya net_payout_idr boleh negatif dan cogs_idr harus positif. Belum mendukung profil omzet sebelumnya, lampiran atau pemetaan kolom bebas.

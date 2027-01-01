@@ -2,6 +2,9 @@ import { uploadSession, sessionCookie, browserCookies, merchantCookie, sessionHa
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
+import { origin } from "@/lib/merchant/http";
+import { boundedBody } from "@/lib/upload/body";
+import { validateMerchantReport } from "@/lib/upload/merchant-report";
 import { allowsLocalImport } from "@/lib/upload/local-import";
 import { canonicalJson } from "@/lib/hitl/canonical";
 import { appendAuditChainLog } from "@/lib/audit/hash-chain";
@@ -206,12 +209,28 @@ export async function POST(request: Request) {
 
     const contentType = (request.headers.get("content-type") ?? "").toLowerCase();
 
-    // Custom inputs are for an explicitly enabled local development database only.
-    const local = allowsLocalImport();
+    const privateUpload = browserCookies(request).has(merchantCookie);
+    const local = !process.env.MERCHANT_ORIGIN && allowsLocalImport();
+    const media = contentType.split(";")[0].trim();
+    const report = media === "multipart/form-data" && privateUpload;
+    const expectedStore = request.headers.get("x-store-id");
+    if (privateUpload) {
+      try {
+        if (request.headers.get("origin") !== origin()) throw new Error();
+      } catch {
+        throw new UploadValidationError("Asal permintaan tidak valid.", 403);
+      }
+    }
+    if (report) {
+      const actor = await storeActor(sessionHash(request), "prepare");
+      if (!actor || actor.store_id !== expectedStore) {
+        throw new UploadValidationError("Periksa sesi dan pilihan toko Anda.", 403);
+      }
+    }
     const denied = () => NextResponse.json(
       { error: "Demo publik hanya menerima preset standar atau schema drift." }, { status: 403 }
     );
-    if (!local && !contentType.includes("application/json")) return denied();
+    if (!local && !report && media !== "application/json") return denied();
 
     let fingerprint: string | null = null;
     let presetType: PresetType = "custom";
@@ -225,7 +244,7 @@ export async function POST(request: Request) {
     let evidenceImagesCount = 0;
     let canonicalReady = false;
 
-    if (contentType.includes("application/json")) {
+    if (media === "application/json") {
       let body: unknown;
       try {
         body = await request.json();
@@ -485,8 +504,14 @@ export async function POST(request: Request) {
           };
         }
       }
-    } else if (contentType.includes("multipart/form-data")) {
-      const formData = await request.formData();
+    } else if (media === "multipart/form-data") {
+      const body = await boundedBody(request, MAX_TOTAL_REQUEST_BYTES - 1);
+      if (!body) throw new UploadValidationError("Permintaan terlalu besar.", 413);
+      const formData = await body.formData().catch(() => null);
+      if (!formData || (report && (formData.getAll("file").length !== 1 ||
+          Array.from(formData.keys()).some(key => key !== "file")))) {
+        throw new UploadValidationError("Kirim satu file laporan saja.");
+      }
       const fileEntry = formData.get("file");
       if (!(fileEntry instanceof File)) {
         throw new UploadValidationError(
@@ -530,7 +555,18 @@ export async function POST(request: Request) {
       );
 
       const fileBuffer = Buffer.from(await fileEntry.arrayBuffer());
-      const parsedSheet = parseSpreadsheetBuffer(fileEntry.name, fileBuffer);
+      let parsedSheet;
+      try {
+        parsedSheet = parseSpreadsheetBuffer(fileEntry.name, fileBuffer);
+      } catch (error) {
+        if (error instanceof UploadValidationError) throw error;
+        throw new UploadValidationError("File laporan tidak dapat dibaca.");
+      }
+      if (report) {
+        validateMerchantReport(parsedSheet);
+        storeContext = { ...storeContext, ytd_prior_revenue_idr: 0,
+          owner_name: "Belum diisi", address: "Belum diisi", fictional_npwp: "Belum diisi" };
+      }
 
       const evidenceImages: EvidenceImageRef[] = [];
       for (let idx = 0; idx < imageEntries.length; idx += 1) {
@@ -628,10 +664,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const privateUpload = browserCookies(request).has(merchantCookie);
-    if (privateUpload && (!process.env.MERCHANT_ORIGIN || request.headers.get("origin") !== process.env.MERCHANT_ORIGIN)) {
-      return NextResponse.json({ error: "Asal permintaan tidak valid." }, { status: 403 });
-    }
     const demo = privateUpload ? null : await uploadSession(request);
     const threadId = buildThreadId(presetType);
     const pool = getPool();
@@ -645,7 +677,7 @@ export async function POST(request: Request) {
     try {
       await client.query("BEGIN");
       const actor = privateUpload ? await storeActor(sessionHash(request), "prepare", client) : null;
-      if (privateUpload && !actor) throw new UploadValidationError("Akses toko ditolak.", 403);
+      if (privateUpload && (!actor || (report && actor.store_id !== expectedStore))) throw new UploadValidationError("Akses toko ditolak.", 403);
       const owner = actor ? storeScope(actor.store_id) : demo?.owner;
       if (actor) {
         storeContext = { ...storeContext, store_name: actor.name };

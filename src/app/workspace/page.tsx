@@ -4,6 +4,10 @@ import { DemoLaunchButton } from "@/components/landing/DemoLaunchButton";
 import { allowsLocalImport } from "@/lib/upload/local-import";
 import { MotionProvider } from "@/components/landing/LandingMotionProvider";
 import UploadWorkspaceForm from "@/components/workspace/UploadWorkspaceForm";
+import MerchantReport from "@/components/workspace/MerchantReport";
+import { CANONICAL_HEADERS } from "@/lib/demo/bundles";
+
+export const dynamic = "force-dynamic";
 
 const examples = [
   {
@@ -23,7 +27,8 @@ const examples = [
 ] as const;
 
 export default function WorkspaceEntryPage() {
-  const localImport = allowsLocalImport();
+  const merchant = Boolean(process.env.MERCHANT_ORIGIN);
+  const localImport = !merchant && allowsLocalImport();
   return (
     <MotionProvider>
       <div className="min-h-screen bg-cream text-ink">
@@ -38,8 +43,7 @@ export default function WorkspaceEntryPage() {
             <Brand />
             <span className="flex items-center gap-2 text-xs font-semibold sm:text-sm">
               <ShieldCheck className="size-5" aria-hidden />
-              <span className="hidden sm:inline">Data terpisah per sesi</span>
-              <span className="sm:hidden">Sesi demo</span>
+              {merchant ? "Ruang kerja" : "Sesi demo"}
             </span>
           </div>
         </header>
@@ -48,47 +52,59 @@ export default function WorkspaceEntryPage() {
           id="main-content"
           className="mx-auto max-w-5xl space-y-9 px-5 py-11 sm:px-8 sm:py-16"
         >
-          <div className="max-w-2xl space-y-4">
-            <h1 className="text-4xl leading-[1.1] font-extrabold tracking-[-.04em] text-ink sm:text-5xl">
-              Pilih laporan contoh
-            </h1>
-            <p className="max-w-lg text-base leading-relaxed text-muted">
-              Pilih laporan untuk melihat rincian biaya dan meninjau bukti per pesanan.
-            </p>
-          </div>
-
-          <div className="grid gap-6 md:grid-cols-2">
-            {examples.map(({ title, description, detail, preset, Icon }) => (
-              <section key={preset} className="flex flex-col items-start rounded-3xl border-[1.5px] border-ink bg-white p-6 shadow-[4px_4px_0_var(--color-ink)] sm:p-8">
-                <div className="mb-7 flex w-full items-center justify-between gap-3">
-                  <Icon className="size-9" strokeWidth={1.8} aria-hidden />
-                  <span className="text-sm font-bold">{detail}</span>
-                </div>
-                <h2 className="text-2xl font-extrabold tracking-[-.04em]">{title}</h2>
-                <p className="mt-3 mb-7 grow text-sm leading-relaxed text-muted sm:text-base">{description}</p>
-                <DemoLaunchButton
-                  preset={preset}
-                  label={preset === "standard" ? "Cek laporan standar" : "Cek variasi kolom"}
-                  className="w-full border border-ink px-5 py-3.5 text-sm sm:w-auto"
-                  variant={preset === "standard" ? "lime" : "dark"}
-                />
-              </section>
-            ))}
-          </div>
-
-          {localImport ? (
-            <section className="space-y-5 border-t border-border-soft pt-8">
-              <h2 className="text-2xl font-extrabold tracking-tight">Pengujian lokal</h2>
-              <UploadWorkspaceForm />
-            </section>
-          ) : (
-            <p className="flex items-start gap-2 text-sm leading-relaxed text-muted">
-              <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
-              Demo publik hanya menggunakan laporan contoh. Kamu tidak perlu mengunggah data pribadi atau laporan toko asli.
-            </p>
-          )}
+          {merchant ? (
+            <MerchantReport columns={CANONICAL_HEADERS.join(",")}>
+              <DemoReports localImport={false} />
+            </MerchantReport>
+          ) : <DemoReports localImport={localImport} />}
         </main>
       </div>
     </MotionProvider>
+  );
+}
+
+function DemoReports({ localImport }: { localImport: boolean }) {
+  return (
+    <>
+      <div className="max-w-2xl space-y-4">
+        <h1 className="text-4xl leading-[1.1] font-extrabold tracking-[-.04em] text-ink sm:text-5xl">
+          Pilih laporan contoh
+        </h1>
+        <p className="max-w-lg text-base leading-relaxed text-muted">
+          Pilih laporan untuk melihat rincian biaya dan meninjau bukti per pesanan.
+        </p>
+      </div>
+
+      <div className="grid gap-6 md:grid-cols-2">
+        {examples.map(({ title, description, detail, preset, Icon }) => (
+          <section key={preset} className="flex flex-col items-start rounded-3xl border-[1.5px] border-ink bg-white p-6 shadow-[4px_4px_0_var(--color-ink)] sm:p-8">
+            <div className="mb-7 flex w-full items-center justify-between gap-3">
+              <Icon className="size-9" strokeWidth={1.8} aria-hidden />
+              <span className="text-sm font-bold">{detail}</span>
+            </div>
+            <h2 className="text-2xl font-extrabold tracking-[-.04em]">{title}</h2>
+            <p className="mt-3 mb-7 grow text-sm leading-relaxed text-muted sm:text-base">{description}</p>
+            <DemoLaunchButton
+              preset={preset}
+              label={preset === "standard" ? "Cek laporan standar" : "Cek variasi kolom"}
+              className="w-full border border-ink px-5 py-3.5 text-sm sm:w-auto"
+              variant={preset === "standard" ? "lime" : "dark"}
+            />
+          </section>
+        ))}
+      </div>
+
+      {localImport ? (
+        <section className="space-y-5 border-t border-border-soft pt-8">
+          <h2 className="text-2xl font-extrabold tracking-tight">Pengujian lokal</h2>
+          <UploadWorkspaceForm />
+        </section>
+      ) : (
+        <p className="flex items-start gap-2 text-sm leading-relaxed text-muted">
+          <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
+          Demo publik hanya menggunakan laporan contoh. Kamu tidak perlu mengunggah data pribadi atau laporan toko asli.
+        </p>
+      )}
+    </>
   );
 }

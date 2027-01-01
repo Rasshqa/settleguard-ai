@@ -1,4 +1,7 @@
 import "./test-db";
+import { digest } from "@/lib/hitl/proposal";
+import { revisionContent } from "@/lib/hitl/canonical";
+import { simulationProfile } from "@/lib/merchant/simulation-profile";
 import { POST as initiateUpload } from "@/app/api/v1/audits/upload/session/route";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -414,6 +417,20 @@ it("binds a real report to the active store and checks membership before parsing
   expect(result.batch).toMatchObject({ total_orders: 1, gross_revenue_idr: 2000000, status: "WAITING_HITL" });
   expect(result.store_context).toMatchObject({ ytd_prior_revenue_idr: 0, target_margin_bps: 2000 });
   expect(result.transactions[0].order_id).toBe("SHP-SG-2026-0001");
+  const decide = (i: number, profile?: ReturnType<typeof simulationProfile>) => {
+    const { id, proposal_version, proposal_hash } = result.hitl_approvals[i];
+    const edited_payload = profile && { store_profile: profile };
+    return resolve(req(actor, {
+      proposal_version, proposal_hash, decision: profile ? "EDITED" : "APPROVED",
+      edited_payload, revision_hash: edited_payload && digest(revisionContent(proposal_hash, proposal_version, edited_payload)),
+    }, { "Idempotency-Key": randomUUID() }), { params: Promise.resolve({ approvalId: id }) });
+  };
+  expect((await decide(0)).status).toBe(200);
+  const fixture = simulationProfile("Report" + run);
+  expect((await decide(1)).status).toBe(400);
+  expect((await decide(1, { ...fixture, fictional_npwp: "UNAPPROVED" })).status).toBe(400);
+  expect((await decide(1, { ...fixture, store_name: "Other" + run })).status).toBe(400);
+  expect((await decide(1, fixture)).status).toBe(200);
   expect((await stores(req(actor, { action: "select", store_id: other }))).status).toBe(204);
   expect((await state(req(actor), ctx)).status).toBe(404);
 });

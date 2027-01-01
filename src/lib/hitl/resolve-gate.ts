@@ -1,3 +1,4 @@
+import { simulationProfile } from "@/lib/merchant/simulation-profile";
 import { storeActor, storeScope } from "@/lib/session";
 import { digest, reviewFields } from "./proposal";
 import { revisionContent } from "./canonical";
@@ -563,7 +564,7 @@ export async function resolveHitlGate(
 
     // 3. Load parent batch context (needed for Gate 2 store_profile diff/sync & batch status).
     const batchRes = await client.query(
-      `SELECT id, store_name, store_context, status
+      `SELECT id, store_name, store_context, status, preset_type
        FROM settlement_batches
        WHERE id = $1
        FOR UPDATE`,
@@ -581,6 +582,15 @@ export async function resolveHitlGate(
       ? batchRow.store_context
       : {};
     const cleanStoreContext = stripIngestContext(rawStoreContext);
+
+    if (actorId && batchRow.preset_type === "custom" &&
+        currentApproval.gate_type === "GATE_2_TAX_PMK37" && decision !== "REJECTED") {
+      const profile = changes?.store_profile;
+      const expected = simulationProfile(cleanStoreContext.store_name);
+      if (!isPlainObject(profile) || STORE_PROFILE_KEYS.some(key => profile[key] !== expected[key])) {
+        throw new HitlResolutionError(400, "Pilih profil contoh untuk PDF simulasi atau lewati langkah pajak.");
+      }
+    }
 
     // 4. Compute final_payload, human_override_diff, artifact URL, and Gate 3 SKU updates.
     let finalPayload: Record<string, unknown> | null = null;

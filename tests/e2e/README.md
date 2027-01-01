@@ -48,3 +48,7 @@ Ekspektasi di bawah dihitung manual dari tiga pesanan tiap file. Pesanan pertama
 | 1 | 270000 | 4800 | 6001 | 10801 | 850 |
 | 2 | 290000 | 4550 | 6002 | 10552 | 950 |
 | 7 | 390000 | 9600 | 6007 | 15607 | 1450 |
+
+### Toko pertama dan simulasi pajak
+
+Gunakan konfigurasi merchant lokal, Playwright, PostgreSQL sekali pakai dan pdftotext. Jalankan `node --import tsx tests/e2e/first-store.cjs`. Akun terverifikasi tanpa keanggotaan membuat toko melalui UI dan otomatis menjadi Owner. Sesudah unggahan CSV contoh 1, pilih profil contoh di langkah kedua lalu Simpan Perubahan. Tes memeriksa PDF, estimasi simulasi Rp850, omzet kumulatif Rp500.170.000 dan verifikasi riwayat. Tidak ada identitas asli, verifikasi pajak atau pengiriman eksternal. Profil contoh tersimpan pada laporan itu saja. Memilih Lewati tidak menerbitkan PDF pajak.

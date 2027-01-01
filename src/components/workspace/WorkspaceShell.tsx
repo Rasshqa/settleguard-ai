@@ -306,6 +306,22 @@ export function WorkspaceShell({
     }
   };
 
+  // Only the persisted batch status can distinguish a failed audit from a lost connection.
+  if (batch.status === "FAILED") {
+    return (
+      <main className="min-h-screen bg-cream px-4 py-12 text-ink">
+        <section role="alert" className="mx-auto max-w-xl space-y-4 rounded-3xl bg-white p-6">
+          <h1 className="text-2xl font-bold text-danger">Pemeriksaan gagal</h1>
+          <p>Proses berhenti sebelum hasil siap. Pemeriksaan ini tidak dapat dilanjutkan.</p>
+          <p>Mulai pemeriksaan baru lalu unggah ulang laporan atau pilih kembali demo.</p>
+          <Link href="/workspace" className="inline-flex min-h-[44px] items-center rounded-full bg-lime px-5 font-bold text-ink">
+            Cek Baru
+          </Link>
+        </section>
+      </main>
+    );
+  }
+
   const processing = effectiveBatchStatus === "PROCESSING";
   const resultsReady = Boolean(deterministicSummary) && !processing;
   const progressPct =

@@ -108,9 +108,26 @@ async function run() {
       assert.equal(state.transactions.length, 3);
       assert.deepEqual(state.findings.map(f => [f.finding_type, f.discrepancy_idr]).sort(),
         [["ADMIN_DISCOUNT_MISSING", admin], ["COD_RETURN_OVERCHARGE", cod]]);
-      console.log(role, ext, state.batch.status);
+      await page.goto(base + "/workspace");
+      await page.getByRole("link", { name: "Riwayat audit toko" }).click();
+      await page.getByRole("link", { name: "Menunggu tinjauan" }).click();
+      await page.getByRole("link", { name: "Buka detail audit" }).first().click();
+      await page.getByText(/Versi aturan tersimpan .*sg-idr-v1/).waitFor();
+      await page.getByText("2 temuan · Potensi selisih Rp" + (admin + cod).toLocaleString("id-ID")).waitFor();
+      assert.equal(await page.getByRole("button").count(), 0);
+      console.log(role, ext, state.batch.status, "history", admin + cod);
       await page.goto(base + "/workspace");
     }
+    const previous = await picker.inputValue();
+    const oldLink = await page.getByRole("link", { name: "Riwayat audit toko" }).getAttribute("href");
+    await Promise.all([page.waitForResponse(res => res.url().endsWith("/stores") && res.status() === 204), choose("Viewer")]);
+    await page.getByText(/Viewer hanya/).waitFor();
+    assert.notEqual(await picker.inputValue(), previous);
+    await page.getByRole("link", { name: "Riwayat audit toko" }).click();
+    await page.getByText(/Belum ada audit/).waitFor();
+    const stale = await page.request.get(base + oldLink);
+    assert(!(await stale.text()).includes("Buka detail audit"));
+    await page.goto(base + "/workspace");
     await page.getByRole("button", { name: "Keluar" }).click();
     await page.getByLabel("Kata sandi").waitFor();
     assert.equal((await page.request.get(base + "/api/v1/stores")).status(), 401);

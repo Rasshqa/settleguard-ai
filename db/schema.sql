@@ -241,3 +241,7 @@ BEGIN
     );
   END IF;
 END $$;
+
+-- Merchant history seeks by immutable timestamp and batch ID within one store.
+CREATE INDEX IF NOT EXISTS settlement_history_store_idx
+  ON settlement_batches (store_id, created_at DESC, id DESC) WHERE store_id IS NOT NULL;

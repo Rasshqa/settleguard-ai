@@ -143,6 +143,7 @@ export default function MerchantReport({ children }: { children: React.ReactNode
               {stores.map(item => <option key={item.id} value={item.id}>{item.name} · {item.role}</option>)}
             </select>
           </label>
+          {store && <a className="block font-bold text-lime underline" href={"/workspace/history?store=" + store.id}>Riwayat audit toko</a>}
           {store?.role === "Viewer" ? <p>Viewer hanya dapat melihat laporan. Hubungi Owner atau Accountant untuk mengunggah.</p> :
             store && <div key={selected} className="space-y-5">
             <ReportDownloads />

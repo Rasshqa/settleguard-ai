@@ -15,8 +15,8 @@ export default function ReportFile({ busy }: { busy: boolean }) {
       onChange={e => { setOrdersReady(false); setReleaseReady(false); setPair(e.target.checked); }} /> Pesanan dan pencairan terpisah</label>
     {pair ? <>
       <p>Gunakan dua laporan dari toko aktif dengan ID pesanan dan SKU teks yang sama persis.
-        Satu SKU dan satu pencairan penuh berstatus RELEASED per pesanan. Bruto harus sama.
-        Dana bersih = bruto − admin − ongkir. Total unggahan termasuk formulir harus di bawah 4 MB.</p>
+        Satu SKU dan satu pencairan penuh berstatus RELEASED per pesanan. Jika bruto atau dana bersih berbeda,
+        Anda dapat meninjau selisih sebelum audit. Total unggahan termasuk formulir harus di bawah 4 MB.</p>
       <Source busy={busy} mode="orders" ready={setOrdersReady} />
       <Source busy={busy} mode="release" ready={setReleaseReady} />
     </> : <Source busy={busy} mode="single" ready={setOrdersReady} />}

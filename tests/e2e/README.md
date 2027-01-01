@@ -83,21 +83,28 @@ marketplace Indonesia.
   dan pencairan bersih). Kolom logistik tetap diperlukan meski nilainya
   dapat kosong sesuai templat.
 - Pencairan memakai RELEASE_FIELDS (marketplace, ID, SKU, bruto, admin,
-  ongkir, bersih, status). Nilai status harus RELEASED. Bruto harus sesuai
-  pesanan dan bersih harus sama dengan bruto dikurangi admin dan ongkir.
+  ongkir, bersih, status). Nilai status harus RELEASED. Selisih bruto dihitung
+  dari bruto pencairan dikurangi bruto pesanan. Selisih bersih dihitung dari
+  dana bersih dilaporkan dikurangi (bruto pencairan − admin − ongkir).
+  Kedua selisih berdiri sendiri, tanpa saling menghapus antarpesanan.
+  Jika ada selisih, server mengembalikan HTTP 200 berisi reconciliation
+  dengan status NEEDS_VERIFICATION dan baris terkait, tanpa membuat batch
+  atau menjalankan audit biaya, pajak dan margin. Pratinjau sementara
+  hilang saat formulir berubah atau halaman dimuat ulang. Potongan lain
+  mungkin menjelaskan selisih. Pertahankan laporan asli.
 - Dalam satu unggahan, kedua file harus berasal dari toko dan marketplace
   yang sama. Akses dibatasi ke toko aktif. Asal toko dari file eksternal
   tidak dapat dibuktikan otomatis. Tidak ada pencarian lintas batch.
 - ID dan SKU teks harus identik termasuk kapitalisasi dan nol awal. Satu
   baris per ID pada setiap sisi. Pesanan multi-SKU, pencairan bertahap,
-  komponen potongan tambahan dan pasangan tidak lengkap ditolak. Baris
+  status tertunda dan pasangan tidak lengkap ditolak. Baris
   yang hilang dari kedua file sekaligus tidak dapat dideteksi.
 - Form mengirim pair=1, file, column_map, release_file, release_column_map
-  dan sheet_name atau release_sheet_name untuk setiap XLSX. Provenance
+  dan sheet_name atau release_sheet_name untuk setiap XLSX. Untuk batch tanpa selisih, provenance
   internal menyimpan SHA-256, lembar, judul dan pemetaan setiap file serta
   pasangan nomor baris (XLSX fisik, CSV urutan record tanpa baris kosong,
   judul dihitung sebagai 1). File asli kedua tidak disimpan.
 
 Tes Chromium membalik urutan pencairan XLSX untuk tiga pesanan CSV sintetis
-contoh 3. Selisih Rp1 harus ditolak tanpa batch. Setelah diperbaiki, omzet
+contoh 3. Selisih +Rp1 harus tampil tanpa batch. Pada contoh terpisah tanpa selisih, omzet
 Rp310.000, selisih admin Rp6.400 dan retur COD Rp6.003 harus sesuai.

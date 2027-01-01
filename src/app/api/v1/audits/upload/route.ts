@@ -557,8 +557,15 @@ export async function POST(request: Request) {
       const fileBuffer = Buffer.from(await fileEntry.arrayBuffer());
       let parsedSheet;
       try {
-        if (inputs?.release) parsedSheet = await pairedTable(fileBuffer, inputs);
-        else if (inputs) parsedSheet = merchantTable(fileBuffer, inputs.sheetName, inputs.mapping);
+        if (inputs?.release) {
+          const pair = await pairedTable(fileBuffer, inputs);
+          if ("reconciliation" in pair) {
+            const actor = await storeActor(sessionHash(request), "prepare");
+            if (!actor || actor.store_id !== expectedStore) return denied();
+            return NextResponse.json(pair, { headers: { "Cache-Control": "private, no-store" } });
+          }
+          parsedSheet = pair;
+        } else if (inputs) parsedSheet = merchantTable(fileBuffer, inputs.sheetName, inputs.mapping);
         else parsedSheet = parseSpreadsheetBuffer(fileEntry.name, fileBuffer);
       } catch (error) {
         if (error instanceof UploadValidationError) throw error;

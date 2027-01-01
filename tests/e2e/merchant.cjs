@@ -119,12 +119,17 @@ async function run() {
         for (const delta of [1, 0]) {
           await page.getByLabel("File pencairan").setInputFiles(release(delta));
           await page.getByLabel("Lembar detail transaksi").selectOption("Detail");
+          assert.equal(await page.getByRole("region", { name: "Pratinjau rekonsiliasi" }).count(), 0);
           const panel = page.getByRole("group", { name: "2. Pencairan" });
           await panel.getByLabel("Penjualan bruto").selectOption("Bruto Final");
           await panel.getByLabel(/Saya sudah memeriksa/).check();
           if (delta) {
             await page.getByRole("button", { name: "Unggah dan periksa" }).click();
-            await page.getByText(/selisih Rp1\./).waitFor();
+            const preview = page.getByRole("region", { name: "Pratinjau rekonsiliasi" });
+            await preview.getByText("Selisih bersih +Rp1").waitFor();
+            await preview.getByText(/Pesanan CSV baris 4 .*Pencairan Detail baris 3/).waitFor();
+            await preview.getByText(/Acuan bersih Rp100.000 .*Dana bersih dilaporkan Rp100.001/).waitFor();
+            assert.equal(await page.getByLabel("File pencairan").evaluate(el => el.files.length), 1);
             assert.equal(await count(), before);
           }
         }

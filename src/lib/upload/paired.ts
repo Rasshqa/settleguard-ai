@@ -40,6 +40,7 @@ export async function pairedTable(bytes: Uint8Array, inputs: Inputs) {
   const payments = read(new Uint8Array(await release.file.arrayBuffer()), "Pencairan", RELEASE_FIELDS, release.sheet, release.mapping);
   const remaining = new Map(payments.records.map(item => [item.key, item]));
   const links: { order: number; release: number }[] = [];
+  const releasedGross: number[] = [];
   const rows = orders.records.map(({ row, key, position, at }) => {
     const match = remaining.get(key);
     if (!match) throw new UploadValidationError(at + ": tidak ada pencairan dengan ID dan SKU persis sama.");
@@ -49,8 +50,9 @@ export async function pairedTable(bytes: Uint8Array, inputs: Inputs) {
       throw new UploadValidationError(match.at + ": periksa marketplace kedua laporan.");
     if (pay.release_status !== "RELEASED")
       throw new UploadValidationError(match.at + ": hanya pencairan penuh berstatus RELEASED yang dapat diperiksa.");
-    if (!/^\d+$/.test(String(pay.gross_amount_idr)) || String(pay.gross_amount_idr) !== String(row.gross_amount_idr))
-      throw new UploadValidationError(match.at + ": bruto berbeda dari pesanan. Periksa pencairan parsial.");
+    if (!/^\d+$/.test(String(pay.gross_amount_idr)) || Number(pay.gross_amount_idr) > 999_999_999_999)
+      throw new UploadValidationError(match.at + ": periksa bruto pencairan (Rupiah bulat).");
+    releasedGross.push(Number(pay.gross_amount_idr));
     links.push({ order: position, release: match.position });
     return { ...row, gross_amount_idr: row.gross_amount_idr, admin_fee_idr: pay.admin_fee_idr, shipping_charged_idr: pay.shipping_charged_idr,
       net_payout_idr: pay.net_payout_idr };
@@ -59,9 +61,24 @@ export async function pairedTable(bytes: Uint8Array, inputs: Inputs) {
   const result = { headers: [...CANONICAL_HEADERS], rows, is_canonical: true, header_hash: CANONICAL_HEADER_HASH,
     provenance: { orders: orders.provenance, releases: payments.provenance, links } };
   validateMerchantReport(result, inputs.market, links);
-  rows.forEach((row, i) => {
-    const delta = Number(row.gross_amount_idr) - Number(row.admin_fee_idr) - Number(row.shipping_charged_idr) - Number(row.net_payout_idr);
-    if (delta) throw new UploadValidationError(`Pencairan baris ${links[i].release}: selisih Rp${Math.abs(delta)}. Periksa bruto, admin, ongkir dan dana bersih. Potongan lain belum didukung.`);
+  // All inputs are validated integer rupiah <= 10^12 in magnitude. Even
+  // four terms stay below Number.MAX_SAFE_INTEGER. Never net across orders.
+  const differences = rows.flatMap((row, i) => {
+    const orderGross = Number(row.gross_amount_idr);
+    const releaseGross = releasedGross[i];
+    const admin = Number(row.admin_fee_idr);
+    const shipping = Number(row.shipping_charged_idr);
+    const payout = Number(row.net_payout_idr);
+    const expected = releaseGross - admin - shipping;
+    if (orderGross === releaseGross && expected === payout) return [];
+    return [{ ...links[i], orderGross, releaseGross, grossDelta: releaseGross - orderGross,
+      admin, shipping, expected, payout, payoutDelta: payout - expected }];
   });
+  if (differences.length) return { reconciliation: {
+    status: "NEEDS_VERIFICATION" as const, checked: rows.length, differences,
+    orderSheet: inputs.sheetName ?? null, releaseSheet: release.sheet ?? null,
+  } };
   return result;
 }
+
+export type Reconciliation = Extract<Awaited<ReturnType<typeof pairedTable>>, { reconciliation: unknown }>["reconciliation"];

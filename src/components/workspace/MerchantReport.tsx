@@ -1,5 +1,7 @@
 "use client";
 
+import type { Reconciliation } from "@/lib/upload/paired";
+import ReconciliationPreview from "./ReconciliationPreview";
 import ReportFile from "./ReportFile";
 
 import { useEffect, useState } from "react";
@@ -45,6 +47,7 @@ function ReportDownloads() {
 }
 
 export default function MerchantReport({ children }: { children: React.ReactNode }) {
+  const [preview, setPreview] = useState<Reconciliation>();
   const [stores, setStores] = useState<Store[] | null>(null);
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(true);
@@ -52,6 +55,7 @@ export default function MerchantReport({ children }: { children: React.ReactNode
   const store = stores?.find(item => item.id === selected);
 
   async function run(action: () => Promise<void>) {
+    setPreview(undefined);
     setBusy(true);
     setError("");
     try {
@@ -97,6 +101,7 @@ export default function MerchantReport({ children }: { children: React.ReactNode
     }
     const result = await res.json();
     if (!res.ok) throw new Error(result.error || "Unggahan gagal.");
+    if (result.reconciliation) return setPreview(result.reconciliation);
     // A full navigation discards workspace data cached for a previous account.
     window.location.assign("/workspace/" + encodeURIComponent(result.thread_id));
   }
@@ -148,11 +153,12 @@ export default function MerchantReport({ children }: { children: React.ReactNode
           {store?.role === "Viewer" ? <p>Viewer hanya dapat melihat laporan. Hubungi Owner atau Accountant untuk mengunggah.</p> :
             store && <div key={selected} className="space-y-5">
             <ReportDownloads />
-            <form className="space-y-4" onSubmit={event => {
+            <form onChange={() => setPreview(undefined)} onSubmit={event => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
               void run(() => upload(data));
             }}>
+              <fieldset disabled={busy} className="min-w-0 space-y-4">
               <h3 className="text-lg font-bold">Periksa laporan toko</h3>
               <p className="text-sm">Satu marketplace dan satu tahun per file. Maksimal 200 transaksi dan 2 MB. Untuk satu file, siapkan 16 kolom sesuai templat di CSV atau satu lembar detail XLSX. Jika namanya berbeda, cocokkan kolom setelah memilih file. Untuk Excel, simpan ID pesanan sebagai teks dan letakkan judul kolom di 16 baris pertama. Isi tanggal YYYY-MM-DD dan HPP total tiap pesanan (cogs_idr) lebih dari nol. Tulis Rupiah bulat tanpa pemisah.</p>
               <label className="block">Marketplace
@@ -172,7 +178,10 @@ export default function MerchantReport({ children }: { children: React.ReactNode
               </label>
               <p className="text-sm">Hasil pajak dan margin adalah simulasi berdasarkan data yang Anda isi. Profil pajak belum diverifikasi. Jangan masukkan identitas pribadi.</p>
               <ReportFile busy={busy} />
-            </form></div>}
+              </fieldset>
+            </form>
+            {preview && <ReconciliationPreview report={preview} />}
+            </div>}
         </>
       )}
       {error && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-ink">{error}</p>}

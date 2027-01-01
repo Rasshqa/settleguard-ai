@@ -1,9 +1,29 @@
-import Link from "next/link";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { Files, FileSpreadsheet, ShieldCheck } from "lucide-react";
+import { Brand } from "@/components/landing/Brand";
+import { DemoLaunchButton } from "@/components/landing/DemoLaunchButton";
+import { allowsLocalImport } from "@/lib/upload/local-import";
 import { MotionProvider } from "@/components/landing/LandingMotionProvider";
 import UploadWorkspaceForm from "@/components/workspace/UploadWorkspaceForm";
 
+const examples = [
+  {
+    title: "Laporan standar",
+    detail: "25 pesanan",
+    description: "Periksa potongan admin, retur COD, dan selisih ongkir dengan tiga foto bukti. Mulai di sini untuk melihat alur lengkap.",
+    preset: "standard",
+    Icon: FileSpreadsheet,
+  },
+  {
+    title: "Variasi kolom",
+    detail: "12 pesanan",
+    description: "Cek pesanan dengan judul kolom berbeda dan lihat temuan yang butuh bukti tambahan.",
+    preset: "schema_drift",
+    Icon: Files,
+  },
+] as const;
+
 export default function WorkspaceEntryPage() {
+  const localImport = allowsLocalImport();
   return (
     <MotionProvider>
       <div className="min-h-screen bg-cream text-ink">
@@ -13,39 +33,60 @@ export default function WorkspaceEntryPage() {
         >
           Langsung ke konten utama
         </a>
-        <header className="sticky top-0 z-10 border-b border-border-soft bg-cream/95 backdrop-blur-md">
-          <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
-            <Link
-              href="/"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-full pr-3 text-sm font-semibold text-charcoal transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal"
-            >
-              <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>SettleGuard AI</span>
-            </Link>
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-charcoal">
-              <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <header className="border-b border-ink/20">
+          <div className="mx-auto flex h-[68px] max-w-[1248px] items-center justify-between gap-2 px-5 sm:h-20 sm:px-8">
+            <Brand />
+            <span className="flex items-center gap-2 text-xs font-semibold sm:text-sm">
+              <ShieldCheck className="size-5" aria-hidden />
               <span className="hidden sm:inline">Data terpisah per sesi</span>
-              <span className="sm:hidden">Terpisah aman</span>
+              <span className="sm:hidden">Sesi demo</span>
             </span>
           </div>
         </header>
 
         <main
           id="main-content"
-          className="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-6 sm:py-12"
+          className="mx-auto max-w-5xl space-y-9 px-5 py-11 sm:px-8 sm:py-16"
         >
-          <div className="max-w-2xl space-y-2">
-            <h1 className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
-              Cek laporan penjualan toko Anda
+          <div className="max-w-2xl space-y-4">
+            <h1 className="text-4xl leading-[1.1] font-extrabold tracking-[-.04em] text-ink sm:text-5xl">
+              Pilih laporan contoh
             </h1>
-            <p className="text-sm leading-relaxed text-muted sm:text-base">
-              Atur sendiri skenario, nominal potongan, berat timbangan, dan omzet
-              pajak untuk menguji setiap fitur dengan akurat, atau unggah file
-              CSV maupun Excel dari Shopee dan TikTok Shop Anda sendiri.
+            <p className="max-w-lg text-base leading-relaxed text-muted">
+              Pilih laporan untuk melihat rincian biaya dan meninjau bukti per pesanan.
             </p>
           </div>
 
-          <UploadWorkspaceForm />
+          <div className="grid gap-6 md:grid-cols-2">
+            {examples.map(({ title, description, detail, preset, Icon }) => (
+              <section key={preset} className="flex flex-col items-start rounded-3xl border-[1.5px] border-ink bg-white p-6 shadow-[4px_4px_0_var(--color-ink)] sm:p-8">
+                <div className="mb-7 flex w-full items-center justify-between gap-3">
+                  <Icon className="size-9" strokeWidth={1.8} aria-hidden />
+                  <span className="text-sm font-bold">{detail}</span>
+                </div>
+                <h2 className="text-2xl font-extrabold tracking-[-.04em]">{title}</h2>
+                <p className="mt-3 mb-7 grow text-sm leading-relaxed text-muted sm:text-base">{description}</p>
+                <DemoLaunchButton
+                  preset={preset}
+                  label={preset === "standard" ? "Cek laporan standar" : "Cek variasi kolom"}
+                  className="w-full border border-ink px-5 py-3.5 text-sm sm:w-auto"
+                  variant={preset === "standard" ? "lime" : "dark"}
+                />
+              </section>
+            ))}
+          </div>
+
+          {localImport ? (
+            <section className="space-y-5 border-t border-border-soft pt-8">
+              <h2 className="text-2xl font-extrabold tracking-tight">Pengujian lokal</h2>
+              <UploadWorkspaceForm />
+            </section>
+          ) : (
+            <p className="flex items-start gap-2 text-sm leading-relaxed text-muted">
+              <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
+              Demo publik hanya menggunakan laporan contoh. Kamu tidak perlu mengunggah data pribadi atau laporan toko asli.
+            </p>
+          )}
         </main>
       </div>
     </MotionProvider>

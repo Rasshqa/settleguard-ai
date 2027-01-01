@@ -555,7 +555,7 @@ export async function POST(request: Request) {
       const fileBuffer = Buffer.from(await fileEntry.arrayBuffer());
       let parsedSheet;
       try {
-        parsedSheet = parseSpreadsheetBuffer(fileEntry.name, fileBuffer);
+        parsedSheet = parseSpreadsheetBuffer(fileEntry.name, fileBuffer, inputs?.sheetName);
       } catch (error) {
         if (error instanceof UploadValidationError) throw error;
         throw new UploadValidationError("File laporan tidak dapat dibaca.");
@@ -594,6 +594,7 @@ export async function POST(request: Request) {
       if (key) {
         fingerprint = uploadFingerprint({
           fileName, storeContext, evidenceImages,
+          ...(inputs?.sheetName ? { sheet: inputs.sheetName } : {}),
           fileDigest: crypto.createHash("sha256").update(fileBuffer).digest("hex"),
         });
       }

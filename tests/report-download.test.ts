@@ -13,13 +13,13 @@ it.each(["format=pdf", "format=csv&seed=", "format=xlsx&seed=0", "format=csv&see
 it.each(["csv", "xlsx"])("accepts reordered %s columns without shifting order values", async format => {
   const get = async (seed: number) => {
     const response = download("format=" + format + "&seed=" + seed);
-    const sheet = parseSpreadsheetBuffer("example." + format, Buffer.from(await response.arrayBuffer()));
+    const sheet = parseSpreadsheetBuffer("example." + format, Buffer.from(await response.arrayBuffer()), format === "xlsx" ? "Detail" : undefined);
     validateMerchantReport(sheet, "tiktok_shop");
     return sheet.rows;
   };
   const rows = await get(2);
   expect(rows).toEqual(await get(2));
-  expect(rows[0].order_id).toBe("CONTOH-2-1");
+  expect(rows[0].order_id).toBe(format === "xlsx" ? "000123456789012345672" : "CONTOH-2-1");
   expect(Number(rows[0].gross_amount_idr)).toBe(140000);
   expect(Number((await get(4))[0].gross_amount_idr)).toBe(180000);
 });

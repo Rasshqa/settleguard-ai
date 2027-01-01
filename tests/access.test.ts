@@ -403,6 +403,27 @@ it("binds a real report to the active store and checks membership before parsing
   expect((await grant("Viewer")).status).toBe(204);
   expect((await stores(req(member, { action: "select", store_id: shop }))).status).toBe(204);
   expect((await send(member, "bad")).status).toBe(403);
+  const { GET: sampleReport } = await import("@/app/api/v1/reports/sample/route");
+  const bytes = await sampleReport(new Request(origin + "/?format=xlsx&seed=1")).arrayBuffer();
+  const excel = (cookie: string, sheets: string[], target = shop, from = origin) => {
+    const body = new FormData();
+    body.set("file", new File([bytes], "report.xlsx"));
+    body.set("marketplace", "shopee");
+    body.set("ytd_prior_revenue_idr", "0");
+    body.set("margin_percent", "15");
+    for (const sheet of sheets) body.append("sheet_name", sheet);
+    return upload(new Request(origin + "/api/v1/audits/upload", {
+      method: "POST", body, headers: { cookie, origin: from, "x-store-id": target, "x-real-ip": randomUUID() },
+    }));
+  };
+  for (const sheets of [[], ["Summary"], ["Missing"], ["Detail", "Summary"]]) {
+    expect((await excel(actor, sheets)).status).toBe(400);
+  }
+  for (const cookie of ["", member]) expect((await excel(cookie, ["Detail"])).status).toBe(403);
+  expect((await excel(actor, ["Detail"], other)).status).toBe(403);
+  expect((await excel(actor, ["Detail"], shop, "https://other.example.test")).status).toBe(403);
+  expect((await db.query("SELECT id FROM settlement_batches WHERE store_id=$1", [shop])).rowCount).toBe(0);
+  expect((await excel(actor, ["Detail"])).status).toBe(201);
   expect((await send(actor)).status).toBe(201);
   expect((await grant("Accountant")).status).toBe(204);
   const response = await send(member);

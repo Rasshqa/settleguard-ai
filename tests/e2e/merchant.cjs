@@ -72,13 +72,13 @@ async function run() {
       const format = ext.toUpperCase();
       const template = await download("Unduh templat " + format);
       const rows = file => XLSX.utils.sheet_to_json(XLSX.read(file.buffer, { type: "buffer" }).Sheets[
-        ext === "csv" ? "Sheet1" : "Laporan"], { header: 1 });
+        ext === "csv" ? "Sheet1" : "Detail"], { header: 1 });
       assert.equal(rows(template).length, 1);
       assert.equal(rows(template)[0].length, 16);
       await page.getByLabel(/Nomor contoh/).fill(seed);
       const file = await download("Unduh contoh " + format);
       assert.equal(await count(), before);
-      const records = rows(file);
+      const records = rows(file).slice(ext === "csv" ? 0 : 3);
       assert.equal(records.length, 4);
       assert.deepEqual([...records[0]].sort(), [...rows(template)[0]].sort());
       assert(!seen.has(JSON.stringify(records)));
@@ -87,6 +87,18 @@ async function run() {
       await page.getByLabel("Omzet sebelum laporan (Rp)").fill("499900000");
       await page.getByLabel("Target margin (%)").fill("15");
       await page.getByLabel("File laporan").setInputFiles(file);
+      if (ext === "xlsx") {
+        const sheet = page.getByRole("combobox", { name: "Lembar detail transaksi" });
+        const submit = page.getByRole("button", { name: "Unggah dan periksa" });
+        await sheet.waitFor();
+        assert(await submit.isDisabled());
+        await sheet.selectOption("Summary");
+        await page.getByText(/bukan ringkasan/).waitFor();
+        assert(await submit.isDisabled());
+        await sheet.selectOption("Detail");
+        await page.getByText(/baris 4 .*3 transaksi .*000123456789012345672/).waitFor();
+        assert.equal(await count(), before);
+      }
       if (process.env.QA_OUT) await page.screenshot({ path: process.env.QA_OUT + "/merchant-" + ext + ".png" });
       const uploaded = page.waitForResponse(res => res.url().endsWith("/audits/upload"));
       await page.getByRole("button", { name: "Unggah dan periksa" }).click();
@@ -106,6 +118,7 @@ async function run() {
       assert.equal(summary.total_leakage_idr, admin + cod);
       assert.equal(state.store_context.target_margin_bps, 1500);
       assert.equal(state.transactions.length, 3);
+      if (ext === "xlsx") assert(state.transactions.some(tx => tx.order_id === "000123456789012345672"));
       assert.deepEqual(state.findings.map(f => [f.finding_type, f.discrepancy_idr]).sort(),
         [["ADMIN_DISCOUNT_MISSING", admin], ["COD_RETURN_OVERCHARGE", cod]]);
       console.log(role, ext, state.batch.status);

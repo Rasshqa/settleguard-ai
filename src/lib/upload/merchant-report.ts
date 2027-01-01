@@ -39,6 +39,16 @@ export function validateMerchantReport(sheet: ParsedSpreadsheet, marketplace: st
 
 export function merchantInputs(form: FormData) {
   const keys = ["file", "marketplace", "ytd_prior_revenue_idr", "margin_percent"];
+  const file = form.get("file");
+  let sheetName: string | undefined;
+  if (file instanceof File && /\.xlsx$/i.test(file.name)) {
+    const sheet = form.get("sheet_name");
+    if (typeof sheet !== "string" || !sheet.trim() || sheet.length > 31) {
+      throw new UploadValidationError("Pilih lembar detail transaksi Excel.");
+    }
+    sheetName = sheet;
+    keys.push("sheet_name");
+  }
   if (Array.from(form.keys()).length !== keys.length || keys.some(key => form.getAll(key).length !== 1)) {
     throw new UploadValidationError("Kirim satu laporan beserta marketplace, omzet sebelumnya dan target margin.");
   }
@@ -52,5 +62,5 @@ export function merchantInputs(form: FormData) {
   if (typeof margin !== "string" || !/^[1-9]\d?$/.test(margin) || Number(margin) > 95) {
     throw new UploadValidationError("Isi target margin 1–95 persen.");
   }
-  return { market, ytd_prior_revenue_idr: Number(prior), target_margin_bps: Number(margin) * 100 };
+  return { market, sheetName, ytd_prior_revenue_idr: Number(prior), target_margin_bps: Number(margin) * 100 };
 }

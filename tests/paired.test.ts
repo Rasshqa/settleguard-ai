@@ -1,16 +1,19 @@
 import { expect, it } from "vitest";
 import { ORDER_FIELDS, RELEASE_FIELDS } from "@/lib/upload/columns";
 import { pairedTable } from "@/lib/upload/paired";
+import { pastedReport } from "@/lib/upload/report-source";
 import { merchantInputs } from "@/lib/upload/merchant-report";
 
 const order = ["shopee", "00012345678901234567", "A", "2026-01-09", "1", "100000", "40000", "false", "", "", "", "", ""];
 const payment = [...order.slice(0, 3), "100000", "6000", "1000", "93000", "RELEASED"];
 const csv = (rows: string[][]) => rows.map(r => r.join(",")).join("\n");
-function pair(payments: string[][], orders = [order], map = RELEASE_FIELDS) {
+function pair(payments: string[][], orders = [order], map = RELEASE_FIELDS, paste = false) {
   const body = new FormData();
   const bytes = Buffer.from(csv([ORDER_FIELDS, ...orders]));
   body.set("file", new File([bytes], "orders.csv"));
-  body.set("release_file", new File([csv([RELEASE_FIELDS, ...payments])], "paid.csv"));
+  const text = csv([RELEASE_FIELDS, ...payments]);
+  body.set("release_file", paste ? pastedReport(text.replaceAll(",", "\t")) : new File([text], "paid.csv"));
+  if (paste) body.set("release_paste", "1");
   body.set("marketplace", "shopee");
   body.set("margin_percent", "15");
   body.set("ytd_prior_revenue_idr", "0");
@@ -59,4 +62,12 @@ it("separates gross mismatch from release arithmetic at the IDR limit", async ()
   const high = await pair([payment.with(3, "999999999999").with(6, "-999999999999")]);
   if (!("reconciliation" in high)) throw Error("expected payout preview");
   expect(high.reconciliation?.differences[0].payoutDelta).toBe(-1999999992998);
+});
+
+it("accepts a pasted settlement against CSV orders with independent source labels", async () => {
+  const data = await pair([payment], [order], RELEASE_FIELDS, true);
+  if ("reconciliation" in data) throw Error("unexpected difference");
+  expect(data.provenance.orders).toMatchObject({ format: "csv", input: "file" });
+  expect(data.provenance.releases).toMatchObject({ format: "tsv", input: "paste" });
+  expect(data.rows[0].net_payout_idr).toBe("93000");
 });

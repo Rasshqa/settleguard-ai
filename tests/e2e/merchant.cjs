@@ -66,6 +66,7 @@ async function run() {
       ["Owner", "csv", "1", "shopee", 270000, 4800, 6001, 850],
       ["Accountant", "xlsx", "2", "tiktok_shop", 290000, 4550, 6002, 950],
       ["Accountant", "csv", "3", "shopee", 310000, 6400, 6003, 1050],
+      ["Owner", "csv", "5", "shopee", 350000, 8000, 6005, 1250],
       ["Owner", "csv", "7", "shopee", 390000, 9600, 6007, 1450],
     ]) {
       await Promise.all([page.waitForResponse(res => res.url().endsWith("/stores") && res.status() === 204), choose(role)]);
@@ -114,7 +115,8 @@ async function run() {
           return { name: "release.xlsx", mimeType: file.mimeType, buffer: XLSX.write(book, { type: "buffer", bookType: "xlsx" }) };
         };
         await page.getByLabel(/Pesanan dan pencairan terpisah/).check();
-        await page.getByLabel("File pesanan").setInputFiles({ ...file, buffer: Buffer.from(orders.map(r => r.join(",")).join("\n")) });
+        await page.getByLabel("Tempel tabel pesanan").check();
+        await page.getByRole("textbox", { name: /Tabel pesanan/ }).fill(orders.map(r => r.join("\t")).join("\n"));
         await page.getByLabel(/Saya sudah memeriksa/).check();
         for (const delta of [1, 0]) {
           await page.getByLabel("File pencairan").setInputFiles(release(delta));
@@ -127,13 +129,20 @@ async function run() {
             await page.getByRole("button", { name: "Unggah dan periksa" }).click();
             const preview = page.getByRole("region", { name: "Pratinjau rekonsiliasi" });
             await preview.getByText("Selisih bersih +Rp1").waitFor();
-            await preview.getByText(/Pesanan CSV baris 4 .*Pencairan Detail baris 3/).waitFor();
+            await preview.getByText(/Pesanan tempel baris 4 .*Pencairan Detail baris 3/).waitFor();
             await preview.getByText(/Acuan bersih Rp100.000 .*Dana bersih dilaporkan Rp100.001/).waitFor();
             assert.equal(await page.getByLabel("File pencairan").evaluate(el => el.files.length), 1);
             assert.equal(await count(), before);
           }
         }
-      } else await page.getByLabel("File laporan").setInputFiles(file);
+      } else {
+        if (seed === "5" || seed === "7") {
+          file.name = seed === "5" ? "order.tsv" : "order.txt";
+          file.mimeType = seed === "5" ? "text/tab-separated-values" : "text/plain";
+          file.buffer = Buffer.from("\uFEFF" + file.buffer.toString().replace(/^\uFEFF/, "").replaceAll(",", "\t"));
+        }
+        await page.getByLabel("File laporan").setInputFiles(file);
+      }
       if (ext === "xlsx") {
         const sheet = page.getByRole("combobox", { name: "Lembar detail transaksi" });
         const submit = page.getByRole("button", { name: "Unggah dan periksa" });
@@ -175,6 +184,9 @@ async function run() {
       }
       if (seed === "3") {
         const { rows } = await db.query("SELECT store_context->'_ingest'->'provenance' AS src FROM settlement_batches WHERE thread_id=$1", [thread_id]);
+        assert.equal(rows[0].src.orders.input, "paste");
+        assert.equal(rows[0].src.orders.format, "tsv");
+        assert.equal(rows[0].src.releases.input, "file");
         assert.equal(rows[0].src.releases.columns.gross_amount_idr, "Bruto Final");
         assert.equal(rows[0].src.releases.sheet, "Detail");
         assert.deepEqual(rows[0].src.links.map(x => x.release), [5, 4, 3]);
@@ -191,7 +203,7 @@ async function run() {
       if (ext === "xlsx") assert(state.transactions.some(tx => tx.order_id === "000123456789012345672"));
       assert.deepEqual(state.findings.map(f => [f.finding_type, f.discrepancy_idr]).sort(),
         [["ADMIN_DISCOUNT_MISSING", admin], ["COD_RETURN_OVERCHARGE", cod]]);
-      console.log(role, ext, state.batch.status);
+      console.log(role, seed === "3" ? "paste+xlsx" : file.name, state.batch.status);
       await page.goto(base + "/workspace");
     }
     await page.getByRole("button", { name: "Keluar" }).click();

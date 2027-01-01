@@ -403,6 +403,21 @@ it("binds a real report to the active store and checks membership before parsing
   expect((await grant("Viewer")).status).toBe(204);
   expect((await stores(req(member, { action: "select", store_id: shop }))).status).toBe(204);
   expect((await send(member, "bad")).status).toBe(403);
+  const tabs = (cookie: string, store = shop, source = origin, text = sample.replaceAll(",", "\t")) => {
+    const body = new FormData();
+    body.set("file", new File([text], "tempel.tsv", { type: "text/tab-separated-values" }));
+    body.set("paste", "1");
+    body.set("marketplace", "shopee");
+    body.set("margin_percent", "15");
+    body.set("ytd_prior_revenue_idr", "0");
+    return upload(new Request(origin + "/api/v1/audits/upload", { method: "POST", body,
+      headers: { cookie, origin: source, "x-store-id": store, "x-real-ip": randomUUID() } }));
+  };
+  for (const cookie of ["", member]) expect((await tabs(cookie)).status).toBe(403);
+  expect((await tabs(actor, other)).status).toBe(403);
+  expect((await tabs(actor, shop, "https://other.example.test")).status).toBe(403);
+  expect((await tabs(actor, shop, origin, sample)).status).toBe(400);
+  expect((await tabs(actor, shop, origin, "x".repeat(2 ** 21 + 1))).status).toBe(413);
   const { ORDER_FIELDS, RELEASE_FIELDS } = await import("@/lib/upload/columns");
   const previewIp = randomUUID();
   const pair = (cookie: string, target = shop, from = origin, size = 0, paid = "1839999") => {
@@ -454,6 +469,7 @@ it("binds a real report to the active store and checks membership before parsing
   expect((await excel(actor, ["Detail"], other)).status).toBe(403);
   expect((await excel(actor, ["Detail"], shop, "https://other.example.test")).status).toBe(403);
   expect((await db.query("SELECT id FROM settlement_batches WHERE store_id=$1", [shop])).rowCount).toBe(0);
+  expect((await tabs(actor)).status).toBe(201);
   expect((await pair(actor, shop, origin, 0, "1840000")).status).toBe(201);
   expect((await excel(actor, ["Detail"])).status).toBe(201);
   expect((await send(actor)).status).toBe(201);

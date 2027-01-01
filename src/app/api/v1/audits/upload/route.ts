@@ -589,7 +589,7 @@ export async function POST(request: Request) {
             return NextResponse.json(pair, { headers: { "Cache-Control": "private, no-store" } });
           }
           parsedSheet = pair;
-        } else if (inputs) parsedSheet = merchantTable(fileBuffer, inputs.sheetName, inputs.mapping);
+        } else if (inputs) parsedSheet = merchantTable(fileBuffer, inputs.sheetName, inputs.mapping, inputs.source);
         else parsedSheet = parseSpreadsheetBuffer(fileEntry.name, fileBuffer);
       } catch (error) {
         if (error instanceof UploadValidationError) throw error;
@@ -630,6 +630,7 @@ export async function POST(request: Request) {
         fingerprint = uploadFingerprint({
           fileName, storeContext, evidenceImages,
           ...(inputs?.release && "provenance" in parsedSheet ? { pair: parsedSheet.provenance } : {}),
+          ...(inputs?.source.input === "paste" ? { paste: true } : {}),
           ...(inputs?.mapping ? { mapping: inputs.mapping } : {}),
           ...(inputs?.sheetName ? { sheet: inputs.sheetName } : {}),
           fileDigest: crypto.createHash("sha256").update(fileBuffer).digest("hex"),

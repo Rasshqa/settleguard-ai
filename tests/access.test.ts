@@ -404,6 +404,7 @@ it("binds a real report to the active store and checks membership before parsing
   expect((await stores(req(member, { action: "select", store_id: shop }))).status).toBe(204);
   expect((await send(member, "bad")).status).toBe(403);
   const { ORDER_FIELDS, RELEASE_FIELDS } = await import("@/lib/upload/columns");
+  const previewIp = randomUUID();
   const pair = (cookie: string, target = shop, from = origin, size = 0, paid = "1839999") => {
     const body = new FormData();
     body.set("pair", "1");
@@ -416,7 +417,7 @@ it("binds a real report to the active store and checks membership before parsing
     body.set("ytd_prior_revenue_idr", "0");
     body.set("margin_percent", "15");
     return upload(new Request(origin + "/api/v1/audits/upload", { method: "POST", body,
-      headers: { cookie, origin: from, "x-store-id": target, "x-real-ip": randomUUID() } }));
+      headers: { cookie, origin: from, "x-store-id": target, "x-real-ip": previewIp } }));
   };
   for (const cookie of ["", member]) expect((await pair(cookie)).status).toBe(403);
   expect((await pair(actor, other)).status).toBe(403);
@@ -425,6 +426,9 @@ it("binds a real report to the active store and checks membership before parsing
   expect((await pair(actor, shop, origin, 2 ** 22)).status).toBe(413);
   const preview = await pair(actor);
   expect(preview.status).toBe(200);
+  const { hashClientIp } = await import("@/lib/rate-limit");
+  const usage = await db.query("SELECT request_count FROM rate_limits WHERE ip_hash=$1", [hashClientIp(previewIp)]);
+  expect(Number(usage.rows[0]?.request_count)).toBe(1);
   expect(preview.headers.get("cache-control")).toContain("no-store");
   const payload = await preview.json();
   expect(Object.keys(payload)).toEqual(["reconciliation"]);

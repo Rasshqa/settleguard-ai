@@ -187,6 +187,28 @@ function uploadFingerprint(input: unknown) {
   return crypto.createHash("sha256").update(canonicalJson(input)).digest("hex");
 }
 
+async function uploadRate(request: Request) {
+  const rate = await checkAndConsumeRateLimit(request);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        error:
+          "Terlalu banyak permintaan pengecekan dalam waktu singkat. Tunggu beberapa menit lalu coba lagi, atau buka kembali tautan hasil pengecekan sebelumnya.",
+        limit: rate.limit,
+        window_start: rate.window_start,
+      },
+      {
+        status: 429,
+        headers: {
+          "X-RateLimit-Limit": String(rate.limit),
+          "X-RateLimit-Remaining": "0",
+        },
+      }
+    );
+  }
+  return rate;
+}
+
 export async function POST(request: Request) {
   try {
     let key = request.headers.get("Idempotency-Key");
@@ -562,6 +584,8 @@ export async function POST(request: Request) {
           if ("reconciliation" in pair) {
             const actor = await storeActor(sessionHash(request), "prepare");
             if (!actor || actor.store_id !== expectedStore) return denied();
+            const rate = await uploadRate(request);
+            if (rate instanceof Response) return rate;
             return NextResponse.json(pair, { headers: { "Cache-Control": "private, no-store" } });
           }
           parsedSheet = pair;
@@ -659,24 +683,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const rate = await checkAndConsumeRateLimit(request);
-    if (!rate.allowed) {
-      return NextResponse.json(
-        {
-          error:
-            "Terlalu banyak permintaan pengecekan dalam waktu singkat. Tunggu beberapa menit lalu coba lagi, atau buka kembali tautan hasil pengecekan sebelumnya.",
-          limit: rate.limit,
-          window_start: rate.window_start,
-        },
-        {
-          status: 429,
-          headers: {
-            "X-RateLimit-Limit": String(rate.limit),
-            "X-RateLimit-Remaining": "0",
-          },
-        }
-      );
-    }
+    const rate = await uploadRate(request);
+    if (rate instanceof Response) return rate;
 
     const demo = privateUpload ? null : await uploadSession(request);
     const threadId = buildThreadId(presetType);

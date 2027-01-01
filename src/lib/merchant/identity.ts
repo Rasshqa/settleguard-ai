@@ -2,6 +2,7 @@ import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db/pool";
 import { merchantCookie, merchantCookieOptions, ownerHash } from "@/lib/session";
+import { providers } from "./providers";
 import { AccessError, transaction } from "./http";
 
 type Purpose = "verify" | "reset";
@@ -18,7 +19,7 @@ function derive(password: string, salt: string) {
 export async function challenge(email: string, purpose: Purpose) {
   const url = process.env.MERCHANT_MAIL_URL;
   const key = process.env.MERCHANT_MAIL_KEY;
-  if (!url || !key || new URL(url).protocol !== "https:") throw new AccessError(503);
+  if (!url || !key || !providers().email) throw new AccessError(503);
   const token = randomToken();
   const hash = ownerHash(token);
   const issued = await getPool().query(

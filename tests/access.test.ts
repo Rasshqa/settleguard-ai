@@ -230,6 +230,7 @@ it("verifies a signed Google stub, state, PKCE and nonce and refuses unverified 
   const publicKey = await exportJWK(pair.publicKey);
   const address = email("oidc");
   const subject = randomUUID();
+  expect((await begin(req("", {}, { origin: "https://other.example.test" }))).status).toBe(403);
   const start = await begin(req("", {}));
   expect(start.status).toBe(200);
   const args = new URL((await start.json()).url).searchParams;
@@ -246,6 +247,7 @@ it("verifies a signed Google stub, state, PKCE and nonce and refuses unverified 
   let currentNonce = nonce;
   let challenge: string | undefined;
   let codeUsed = false;
+  let expired = true;
   const fakeGoogle = vi.fn(async (url: URL | string, init: RequestInit) => {
     if (String(url) === "https://www.googleapis.com/oauth2/v3/certs") {
       return Response.json({ keys: [{ ...publicKey, alg: "RS256", kid: "fixture" }] });
@@ -257,10 +259,14 @@ it("verifies a signed Google stub, state, PKCE and nonce and refuses unverified 
     const id_token = await new SignJWT({ email: address, email_verified: verified, hd: "example.test", nonce: currentNonce })
       .setIssuer("https://accounts.google.com").setSubject(subject).setAudience(audience)
       .setProtectedHeader({ alg: "RS256", kid: "fixture" })
-      .setIssuedAt().setExpirationTime("2m").sign(pair.privateKey);
+      .setIssuedAt().setExpirationTime(expired ? 1 : "2m").sign(pair.privateKey);
     return Response.json({ id_token });
   });
   vi.stubGlobal("fetch", fakeGoogle);
+  verified = true;
+  expect((await callback(state!)).status).toBe(401);
+  expired = false;
+  verified = false;
   expect((await callback(state!)).status).toBe(401);
   verified = true;
   audience = "unrelated-client";
@@ -416,4 +422,20 @@ it("binds a real report to the active store and checks membership before parsing
   expect(result.transactions[0].order_id).toBe("SHP-SG-2026-0001");
   expect((await stores(req(actor, { action: "select", store_id: other }))).status).toBe(204);
   expect((await state(req(actor), ctx)).status).toBe(404);
+});
+
+it("disables missing or invalid provider settings without issuing a challenge", async () => {
+  const { providers } = await import("@/lib/merchant/providers");
+  const { POST: begin } = await import("@/app/api/v1/auth/google/route");
+  vi.stubEnv("MERCHANT_GOOGLE_ID", "local-client");
+  vi.stubEnv("MERCHANT_GOOGLE_SECRET", " ");
+  expect((await begin(req("", {}))).status).toBe(503);
+  for (const value of ["", "invalid", "http://mail.example.test", "https://user@mail.example.test"]) {
+    vi.stubEnv("MERCHANT_MAIL_URL", value);
+    expect(providers()).toEqual({ google: false, email: false });
+    expect((await auth(req("", { action: "register", email: email("blocked") }))).status).toBe(503);
+  }
+  expect(mail.has(email("blocked"))).toBe(false);
+  vi.stubEnv("MERCHANT_ORIGIN", "invalid");
+  expect((await me(req())).status).toBe(503);
 });

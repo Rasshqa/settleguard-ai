@@ -16,7 +16,7 @@ function hash(text: string) {
 function config() {
   const id = process.env.MERCHANT_GOOGLE_ID;
   const secret = process.env.MERCHANT_GOOGLE_SECRET;
-  if (!id || !secret) throw new AccessError(503);
+  if (!id?.trim() || !secret?.trim()) throw new AccessError(503);
   return { id, secret, redirect: origin() + "/api/v1/auth/google/callback" };
 }
 

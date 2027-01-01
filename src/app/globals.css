@@ -93,3 +93,39 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+.landing section[id] {
+  scroll-margin-top: 5rem;
+}
+
+.launch-demo {
+  min-height: 54px;
+  gap: 1rem;
+  color: #18181b;
+  background: #ddf76f;
+  border: 1.8px solid #18181b;
+  box-shadow: 3px 3px 0 #18181b;
+  font-weight: 800;
+}
+
+.launch-demo svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.launch-demo:hover:enabled {
+  background: #d5ef63;
+  box-shadow: 4px 4px 0 #18181b;
+  translate: -1px -1px;
+}
+
+.launch-demo:active:enabled {
+  box-shadow: none;
+  translate: 3px 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .launch-demo {
+    transition: box-shadow 150ms, background-color 150ms, translate 150ms;
+  }
+}

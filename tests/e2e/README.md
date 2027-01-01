@@ -70,3 +70,34 @@ judul asli dalam urutan CANONICAL_HEADERS. Server membaca ulang file dan
 memeriksa pilihan serta nilai. Pemetaan tidak mengubah format tanggal,
 satuan, kode marketplace atau tanda nominal. Nama kolom saja tidak dapat
 membuktikan makna angka. Belum ada verifikasi ekspor asli marketplace Indonesia.
+
+### Pesanan dan pencairan terpisah
+
+Centang mode dua laporan pada toko aktif. Pilih CSV atau satu lembar detail
+XLSX per sumber, cocokkan judul dan periksa contoh baris sebelum menyetujui
+kedua pemetaan. Masing-masing maksimal 200 transaksi dan 2 MiB. Seluruh
+multipart harus di bawah 4 MiB. Mode ini belum diuji dengan ekspor asli
+marketplace Indonesia.
+
+- Pesanan memakai ORDER_FIELDS (13 kolom templat selain biaya admin, ongkir
+  dan pencairan bersih). Kolom logistik tetap diperlukan meski nilainya
+  dapat kosong sesuai templat.
+- Pencairan memakai RELEASE_FIELDS (marketplace, ID, SKU, bruto, admin,
+  ongkir, bersih, status). Nilai status harus RELEASED. Bruto harus sesuai
+  pesanan dan bersih harus sama dengan bruto dikurangi admin dan ongkir.
+- Dalam satu unggahan, kedua file harus berasal dari toko dan marketplace
+  yang sama. Akses dibatasi ke toko aktif. Asal toko dari file eksternal
+  tidak dapat dibuktikan otomatis. Tidak ada pencarian lintas batch.
+- ID dan SKU teks harus identik termasuk kapitalisasi dan nol awal. Satu
+  baris per ID pada setiap sisi. Pesanan multi-SKU, pencairan bertahap,
+  komponen potongan tambahan dan pasangan tidak lengkap ditolak. Baris
+  yang hilang dari kedua file sekaligus tidak dapat dideteksi.
+- Form mengirim pair=1, file, column_map, release_file, release_column_map
+  dan sheet_name atau release_sheet_name untuk setiap XLSX. Provenance
+  internal menyimpan SHA-256, lembar, judul dan pemetaan setiap file serta
+  pasangan nomor baris (XLSX fisik, CSV urutan record tanpa baris kosong,
+  judul dihitung sebagai 1). File asli kedua tidak disimpan.
+
+Tes Chromium membalik urutan pencairan XLSX untuk tiga pesanan CSV sintetis
+contoh 3. Selisih Rp1 harus ditolak tanpa batch. Setelah diperbaiki, omzet
+Rp310.000, selisih admin Rp6.400 dan retur COD Rp6.003 harus sesuai.

@@ -2,17 +2,41 @@
 
 import { useEffect, useState } from "react";
 
-import { CANONICAL_HEADERS, labels, suggestions } from "@/lib/upload/columns";
+import { CANONICAL_HEADERS, fieldLabel, suggestions, ORDER_FIELDS, RELEASE_FIELDS } from "@/lib/upload/columns";
 
 type Preview = { headers?: string[]; sample?: unknown[]; names: string[]; message?: string; error?: string };
 
 export default function ReportFile({ busy }: { busy: boolean }) {
+  const [pair, setPair] = useState(false);
+  const [ordersReady, setOrdersReady] = useState(false);
+  const [releaseReady, setReleaseReady] = useState(false);
+  return <>
+    <label className="block"><input type="checkbox" name="pair" value="1" disabled={busy} checked={pair}
+      onChange={e => { setOrdersReady(false); setReleaseReady(false); setPair(e.target.checked); }} /> Pesanan dan pencairan terpisah</label>
+    {pair ? <>
+      <p>Gunakan dua laporan dari toko aktif dengan ID pesanan dan SKU teks yang sama persis.
+        Satu SKU dan satu pencairan penuh berstatus RELEASED per pesanan. Bruto harus sama.
+        Dana bersih = bruto − admin − ongkir. Total unggahan termasuk formulir harus di bawah 4 MB.</p>
+      <Source busy={busy} mode="orders" ready={setOrdersReady} />
+      <Source busy={busy} mode="release" ready={setReleaseReady} />
+    </> : <Source busy={busy} mode="single" ready={setOrdersReady} />}
+    <button className="rounded-full bg-lime px-6 py-3 font-bold text-ink disabled:opacity-50"
+      disabled={busy || !ordersReady || (pair && !releaseReady)}>{busy ? "Mengunggah…" : "Unggah dan periksa"}</button>
+  </>;
+}
+
+function Source({ busy, mode, ready }: { busy: boolean; mode: "orders" | "release" | "single"; ready: (ok: boolean) => void }) {
+  const prefix = mode === "release" ? "release_" : "";
+  const fields = mode === "orders" ? ORDER_FIELDS : mode === "release" ? RELEASE_FIELDS : CANONICAL_HEADERS;
   const [file, setFile] = useState<File>();
   const [name, setName] = useState("");
   const [preview, setPreview] = useState<Preview>({ names: [] });
   const [mapping, setMapping] = useState<string[]>([]);
   const [confirmed, setConfirmed] = useState(false);
-  const valid = mapping.every(Boolean) && new Set(mapping).size === CANONICAL_HEADERS.length;
+  const valid = mapping.every(Boolean) && new Set(mapping).size === fields.length;
+  useEffect(() => {
+    ready(Boolean(preview.message && (!preview.headers || (valid && confirmed))));
+  }, [ready, preview, valid, confirmed]);
   const excel = file && /\.xlsx$/i.test(file.name);
   useEffect(() => {
     if (!file) return;
@@ -29,9 +53,9 @@ export default function ReportFile({ busy }: { busy: boolean }) {
           if (!names.length) throw new SheetError("Tidak ada lembar transaksi.");
           if (!name) return setPreview({ names });
         }
-        const { headers, rows, headerRow } = reportTable(bytes, excel ? name : undefined);
-        const custom = headers.length !== CANONICAL_HEADERS.length || CANONICAL_HEADERS.some(h => !headers.includes(h));
-        const proposed = suggestions(headers);
+        const { headers, rows, headerRow } = reportTable(bytes, excel ? name : undefined, fields.length);
+        const custom = mode !== "single" || headers.length !== CANONICAL_HEADERS.length || CANONICAL_HEADERS.some(h => !headers.includes(h));
+        const proposed = suggestions(headers, fields);
         const id = rows[0][headers.indexOf(proposed[1])];
         setMapping(proposed);
         setConfirmed(false);
@@ -45,12 +69,16 @@ export default function ReportFile({ busy }: { busy: boolean }) {
       if (active) setPreview({ names: [], error: "Pratinjau gagal dimuat. Pilih ulang file." });
     });
     return () => { active = false; };
-  }, [file, excel, name]);
+  }, [file, excel, name, fields, mode]);
 
   const field = "block mt-1 w-full rounded-xl bg-white p-3 text-ink";
-  return <>
-    <label className="block">File laporan
-      <input className={field} type="file" required name="file" accept=".csv,.xlsx" disabled={busy}
+  return <fieldset className="space-y-3 min-w-0">
+    {mode !== "single" && <>
+      <legend className="font-bold">{mode === "orders" ? "1. Pesanan" : "2. Pencairan"}</legend>
+      <p className="text-sm">Kolom wajib: {fields.map(fieldLabel).join(", ")}.</p>
+    </>}
+    <label className="block">{mode === "single" ? "File laporan" : mode === "orders" ? "File pesanan" : "File pencairan"}
+      <input className={field} type="file" required name={prefix + "file"} accept=".csv,.xlsx" disabled={busy}
         onChange={event => {
           setFile(event.target.files?.[0]);
           setName("");
@@ -59,7 +87,7 @@ export default function ReportFile({ busy }: { busy: boolean }) {
     </label>
     {excel && <div className="space-y-2">
       <label className="block">Lembar detail transaksi
-        <select className={field} required name="sheet_name" disabled={busy} value={name}
+        <select className={field} required name={prefix + "sheet_name"} disabled={busy} value={name}
           onChange={event => {
             setName(event.target.value);
             setPreview({ names: preview.names });
@@ -78,8 +106,8 @@ export default function ReportFile({ busy }: { busy: boolean }) {
       <legend className="font-bold">Cocokkan kolom transaksi</legend>
       <p>Periksa saran dan contoh baris pertama. Setiap kolom hanya boleh dipakai sekali. Kolom lain diabaikan.</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        {CANONICAL_HEADERS.map((key, i) => <div key={key} className="min-w-0">
-          <label>{labels[i]}
+        {fields.map((key, i) => <div key={key} className="min-w-0">
+          <label>{fieldLabel(key)}
             <select required className={field} value={mapping[i]} disabled={busy || preview.headers?.includes(key)}
               onChange={event => {
                 setMapping(mapping.map((h, j) => i === j ? event.target.value : h));
@@ -95,9 +123,7 @@ export default function ReportFile({ busy }: { busy: boolean }) {
       {!valid && <p role="alert">Lengkapi pilihan tanpa memakai kolom yang sama dua kali.</p>}
       <label><input type="checkbox" required disabled={!valid} checked={confirmed}
         onChange={event => setConfirmed(event.target.checked)} /> Saya sudah memeriksa pasangan kolom.</label>
-      <input type="hidden" name="column_map" value={JSON.stringify(mapping)} />
+      <input type="hidden" name={prefix + "column_map"} value={JSON.stringify(mapping)} />
     </fieldset>}
-    <button className="rounded-full bg-lime px-6 py-3 font-bold text-ink disabled:opacity-50"
-      disabled={busy || !preview.message || Boolean(preview.headers && (!valid || !confirmed))}>{busy ? "Mengunggah…" : "Unggah dan periksa"}</button>
-  </>;
+  </fieldset>;
 }

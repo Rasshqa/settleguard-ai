@@ -14,7 +14,7 @@ export function merchantTable(bytes: Uint8Array, sheetName: string | undefined, 
 }
 
 // The demo mapper tolerates missing values. Never silently coerce a merchant's amounts.
-export function validateMerchantReport(sheet: ParsedSpreadsheet, marketplace: string) {
+export function validateMerchantReport(sheet: ParsedSpreadsheet, marketplace: string, locations?: { order: number; release: number }[]) {
   if (!sheet.is_canonical || sheet.headers.length !== CANONICAL_HEADERS.length ||
       CANONICAL_HEADERS.some(name => !sheet.headers.includes(name))) {
     throw new UploadValidationError("Kolom laporan harus mengikuti templat CSV.");
@@ -22,7 +22,9 @@ export function validateMerchantReport(sheet: ParsedSpreadsheet, marketplace: st
   const orders = new Set<string>();
   for (const [index, row] of sheet.rows.entries()) {
     const fail = (field: string) => {
-      throw new UploadValidationError(`Baris ${index + 2}: periksa ${field}.`);
+      const link = locations?.[index];
+      const where = link ? `Pesanan baris ${link.order}, pencairan baris ${link.release}` : `Baris ${index + 2}`;
+      throw new UploadValidationError(`${where}: periksa ${field}.`);
     };
     const order = String(row.order_id ?? "").trim();
     if (!order || orders.has(order)) fail("order_id");
@@ -52,6 +54,23 @@ export function validateMerchantReport(sheet: ParsedSpreadsheet, marketplace: st
 export function merchantInputs(form: FormData) {
   const keys = ["file", "marketplace", "ytd_prior_revenue_idr", "margin_percent"];
   if (form.has("column_map")) keys.push("column_map");
+  let release: { file: File; sheet?: string; mapping: string } | undefined;
+  if (form.has("pair")) {
+    keys.push("pair", "release_file", "release_column_map");
+    const file = form.get("release_file");
+    const mapping = form.get("release_column_map");
+    if (form.get("pair") !== "1" || !(file instanceof File) || !/\.(csv|xlsx)$/i.test(file.name) ||
+        typeof mapping !== "string" || typeof form.get("column_map") !== "string") {
+      throw new UploadValidationError("Pilih dua laporan dan cocokkan kedua daftar kolom.");
+    }
+    const sheet = /\.xlsx$/i.test(file.name) ? form.get("release_sheet_name") : undefined;
+    if (/\.xlsx$/i.test(file.name)) {
+      keys.push("release_sheet_name");
+      if (typeof sheet !== "string" || !sheet.trim() || sheet.length > 31)
+        throw new UploadValidationError("Pilih lembar detail pencairan.");
+    }
+    release = { file, mapping, sheet: typeof sheet === "string" ? sheet : undefined };
+  }
   const file = form.get("file");
   if (!(file instanceof File) || !/\.(csv|xlsx)$/i.test(file.name)) throw new UploadValidationError("Gunakan CSV atau XLSX.");
   let sheetName: string | undefined;
@@ -76,5 +95,5 @@ export function merchantInputs(form: FormData) {
   if (typeof margin !== "string" || !/^[1-9]\d?$/.test(margin) || Number(margin) > 95) {
     throw new UploadValidationError("Isi target margin 1–95 persen.");
   }
-  return { market, sheetName, mapping: form.get("column_map"), ytd_prior_revenue_idr: Number(prior), target_margin_bps: Number(margin) * 100 };
+  return { market, release, sheetName, mapping: form.get("column_map"), ytd_prior_revenue_idr: Number(prior), target_margin_bps: Number(margin) * 100 };
 }

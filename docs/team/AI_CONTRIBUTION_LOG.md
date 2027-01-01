@@ -43,3 +43,7 @@ Rashqa meminta sinkronisasi #16 setelah #39. Codex menggabungkan main ke kandida
 Codex Cloud membantu login akun terverifikasi, pemilihan toko, pemeriksaan akses sebelum parsing dan saat transaksi, validasi file serta tes API dan Chromium. Uji PostgreSQL lokal dengan email stub mencakup CSV Owner, XLSX Accountant, Viewer dan perpindahan toko. 133 tes lulus. Review manusia masih diperlukan untuk batas format, asumsi omzet sebelumnya Rp0 dan integrasi dengan #36. Tidak ada deployment atau data produksi.
 
 Pembaruan #45 mengganti asumsi omzet Rp0 dengan input wajib omzet, marketplace dan target margin serta HPP per pesanan. Codex menambahkan unduhan templat dan contoh sintetis CSV/XLSX. Chromium lokal mengunduh dan mengunggah contoh 1, 2 dan 7 melalui formulir merchant. Angka pembanding manual di tests/e2e/README.md cocok hingga WAITING_HITL. Sebanyak 142 tes lulus. Review manusia masih diperlukan.
+
+### #16 · Tinjauan merchant setelah unggah (#45)
+
+Codex Cloud membantu menyesuaikan kontrol dengan peran yang dibaca server, memperjelas sumber laporan, keputusan dan status verifikasi, serta menguji dua akun sintetis melalui HTTPS lokal. Owner menyelesaikan tiga laporan termasuk unggahan Accountant. Viewer dan Accountant membaca hasil tanpa akses keputusan. Verifikasi lokal mencakup hash, versi, Origin, isolasi toko, dokumen dan rantai audit. Semua skenario merchant melewati pajak karena profil belum lengkap. Masih memerlukan review manusia dan integrasi terpisah dengan #46.

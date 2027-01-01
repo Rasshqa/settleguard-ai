@@ -164,6 +164,16 @@ it("separates Owner, Accountant and Viewer across two stores, API, SSE, document
     expect((await prepare(b)).status).toBe(403);
     expect((await stream(req(b), ctx)).status).toBe(404);
     expect((await state(req(b), ctx)).status).toBe(200);
+    const attempt = (patch: object, source = origin) => resolve(req(a, {
+      decision: "APPROVED", proposal_hash: gate.proposal_hash, proposal_version: gate.proposal_version,
+      ...patch,
+    }, { "Idempotency-Key": randomUUID(), origin: source }), params);
+    for (const source of ["", "https://other.example.test"]) expect((await attempt({}, source)).status).toBe(403);
+    expect((await attempt({ proposal_version: gate.proposal_version + 1 })).status).toBe(409);
+    expect((await attempt({ proposal_hash: "0".repeat(64) })).status).toBe(409);
+    expect((await attempt({ decision: "EDITED", edited_payload: { narrative_text: "Uji revisi" },
+      revision_hash: "0".repeat(64) })).status).toBe(409);
+    expect((await download(req(a), params)).status).toBe(409);
     expect((await decision(a)).status).toBe(200);
     expect((await decision(b)).status).toBe(404);
     expect((await download(req(c), params)).status).toBe(200);

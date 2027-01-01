@@ -1,5 +1,7 @@
 "use client";
 
+import type { StoreRole } from "@/lib/session";
+
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { AnimatePresence, m } from "framer-motion";
@@ -65,6 +67,7 @@ export interface WorkspaceRawIngestMeta {
 }
 
 export interface WorkspaceShellProps {
+  merchantRole: StoreRole | null;
   batch: WorkspaceBatchMeta;
   storeContext: StoreContext;
   transactions: SettlementTransaction[];
@@ -122,6 +125,7 @@ function getBatchStatusBadge(status: BatchStatus) {
 }
 
 export function WorkspaceShell({
+  merchantRole,
   batch,
   storeContext,
   transactions,
@@ -130,6 +134,7 @@ export function WorkspaceShell({
   hitlApprovals,
   skuPriceUpdates,
 }: WorkspaceShellProps) {
+  const canDecide = merchantRole === null || merchantRole === "Owner";
   // A refreshed report can contain a pending approval before the drawer is interactive.
   const [reviewReady, setReviewReady] = useState(false);
   useEffect(() => setReviewReady(true), []);
@@ -155,7 +160,7 @@ export function WorkspaceShell({
 
   // Sync when server refreshes approvals.
   const serverSignature = hitlApprovals
-    .map((a) => `${a.id}:${a.decision}:${a.generated_artifact_url ?? ""}`)
+    .map((a) => `${a.id}:${a.proposal_version}:${a.proposal_hash}:${a.decision}:${a.generated_artifact_url ?? ""}`)
     .join("|");
   const [lastServerSig, setLastServerSig] = useState(serverSignature);
   if (serverSignature !== lastServerSig) {
@@ -390,7 +395,8 @@ export function WorkspaceShell({
                   </h1>
                   {resultsReady && (
                     <span className="text-xs font-semibold text-muted">
-                      {batch.preset_type === "custom" ? "Perlu ditinjau" : "Data simulasi"}
+                      {effectiveBatchStatus === "COMPLETED" ? "Tinjauan selesai" :
+                        batch.preset_type === "custom" ? "Perlu ditinjau" : "Data simulasi"}
                     </span>
                   )}
                 </div>
@@ -457,6 +463,15 @@ export function WorkspaceShell({
             </div>
           </section>
 
+          {merchantRole && (
+            <section aria-label="Sumber laporan" className="space-y-1 break-words rounded-2xl bg-white p-5 text-sm text-ink">
+              <h2 className="font-bold">{batch.file_name} · {batch.total_orders} pesanan · {merchantRole}</h2>
+              <p>Omzet sebelum laporan {formatRupiah(storeContext.ytd_prior_revenue_idr)} · Target margin {storeContext.target_margin_bps / 100}%</p>
+              <p>Periksa sumber selisih di Temuan Selisih dan catatan keputusan di Riwayat &amp; Bukti.</p>
+              {!canDecide && <p className="font-semibold">Hanya Owner yang dapat mengambil keputusan. Untuk meminta tinjauan, bagikan tautan halaman ini kepada Owner yang sudah memilih toko yang sama.</p>}
+            </section>
+          )}
+
           <section
             aria-label="Progres peninjauan"
             className="flex flex-col justify-between gap-5 rounded-3xl bg-charcoal p-6 text-white sm:flex-row sm:items-center sm:p-7"
@@ -466,19 +481,25 @@ export function WorkspaceShell({
                 <span className="font-mono text-xs font-bold text-lime uppercase">
                   {orderedApprovals.length === 0
                     ? (processing ? "Pemeriksaan berjalan" : "Langkah belum tersedia")
-                    : completedStepCount === orderedApprovals.length
+                    : effectiveBatchStatus === "COMPLETED"
                       ? "Semua langkah selesai"
                       : `${completedStepCount} dari ${orderedApprovals.length} langkah selesai`}
                 </span>
               </div>
               <p className="text-sm text-zinc-300">
                 {orderedApprovals.length === 0
-                  ? (processing
+                  ? (processing && merchantRole === "Viewer"
+                      ? "Muat ulang halaman setelah Owner atau Accountant selesai memproses laporan."
+                      : processing
                       ? "Biarkan halaman ini terbuka. Hasil pemeriksaan akan muncul otomatis."
                       : "Buka tab proses untuk memeriksa status laporan.")
-                  : activeApproval
+                  : activeApproval && !canDecide
+                    ? "Menunggu keputusan Owner. Anda dapat membaca draf."
+                    : activeApproval
                     ? `Langkah berikutnya: ${GATE_SHORT_NAMES[activeApproval.gate_type]}. Periksa bukti dan angkanya sebelum mengambil keputusan.`
-                    : "Semua dokumen yang disetujui siap diunduh kapan saja dari daftar di bawah."}
+                    : effectiveBatchStatus === "COMPLETED"
+                      ? "Tinjauan selesai. Unduh hasil yang disetujui di bawah. Langkah yang dilewati tidak menghasilkan dokumen."
+                      : "Data tinjauan belum lengkap. Muat ulang laporan untuk memeriksa status terbaru."}
               </p>
 
               {orderedApprovals.length > 0 && (
@@ -525,7 +546,7 @@ export function WorkspaceShell({
               )}
             </div>
 
-            {activeApproval && (
+            {activeApproval && canDecide && (
               <button
                 type="button"
                 disabled={!reviewReady}
@@ -539,6 +560,7 @@ export function WorkspaceShell({
           </section>
 
           <HitlReviewDrawer
+            canDecide={canDecide}
             approvals={optimisticApprovals}
             storeContext={storeContext}
             batchStatus={effectiveBatchStatus}
@@ -641,12 +663,14 @@ export function WorkspaceShell({
               aria-labelledby="tab-process"
               className={activeTab === "process" ? "block" : "hidden"}
             >
+              {merchantRole === "Viewer" ?
+                <p>Mode baca. Buka Riwayat &amp; Bukti untuk melihat catatan pemeriksaan.</p> :
               <LiveAgentConsole
                 threadId={batch.thread_id}
                 batchId={batch.id}
                 initialStatus={batch.status}
                 onStatusChange={setCoreState}
-              />
+              />}
             </div>
           </section>
         </main>

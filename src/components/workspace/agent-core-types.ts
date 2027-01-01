@@ -64,7 +64,7 @@ export const AGENT_CORE_META: Record<AgentCoreState, AgentCoreVisualMeta> = {
     hex: "#E2FA84",
     wireHex: "#F7F5EE",
     badgeLabel: "SELESAI",
-    subtitle: "Semua langkah selesai dan riwayat terverifikasi",
+    subtitle: "Periksa catatan keputusan di Riwayat & Bukti",
     badgeClass: "bg-lime text-ink border-lime-hover",
     dotClass: "bg-ink",
     rotationSpeed: 0.24,

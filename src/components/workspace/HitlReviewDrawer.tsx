@@ -39,6 +39,7 @@ import {
 } from "@/lib/rules/audit-rules";
 
 export interface HitlReviewDrawerProps {
+  canDecide: boolean;
   approvals: HitlApproval[];
   storeContext: StoreContext;
   batchStatus: BatchStatus;
@@ -101,7 +102,7 @@ const GATE_META: Record<
     step: "3",
     label: "Pembaruan Harga Produk",
     shortLabel: "Langkah 3 · Harga",
-    regulation: "Target untung bersih minimum 15%",
+    regulation: "Target margin sesuai laporan",
     downloadLabel: "Unduh Daftar Harga (CSV)",
     Icon: Tag,
   },
@@ -253,6 +254,7 @@ function getInitialSkuPrices(
 }
 
 export function HitlReviewDrawer({
+  canDecide,
   approvals,
   storeContext,
   batchStatus,
@@ -481,7 +483,7 @@ export function HitlReviewDrawer({
   }
 
   async function handleResolve(decision: ResolvableDecision) {
-    if (!activeApproval || submittingDecision) return;
+    if (!canDecide || activeApproval?.decision !== "ACTIVE_PENDING" || submittingDecision) return;
     setErrorState(null);
     setSuccessMsg(null);
 
@@ -605,6 +607,14 @@ export function HitlReviewDrawer({
       );
 
       const data = await res.json().catch(() => ({}));
+      if (!res.ok && res.status >= 400 && res.status < 500) {
+        setSuccessMsg(null);
+        setErrorState({
+          message: res.status === 404 ? "Akses toko atau izin persetujuan berubah." : data?.error || "Keputusan belum disimpan.",
+          fix: res.status === 400 ? "Periksa isian dan perubahan Anda." : "Muat ulang halaman dan periksa toko serta versi draf.",
+        });
+        return;
+      }
       if (!res.ok) {
         throw new Error(data?.error || "Keputusan belum berhasil disimpan.");
       }
@@ -670,7 +680,7 @@ export function HitlReviewDrawer({
       return `Klaim: ${formatRupiah(asInt(nums.total_leakage_idr))}`;
     }
     if (approval.gate_type === "GATE_2_TAX_PMK37") {
-      return `Omzet setahun: ${formatRupiah(asInt(nums.ytd_total_revenue_idr))}`;
+      return `Omzet sejak awal tahun: ${formatRupiah(asInt(nums.ytd_total_revenue_idr))}`;
     }
     const savedCount = skuPriceUpdates.filter(
       (u) => u.approval_id === approval.id
@@ -700,7 +710,7 @@ export function HitlReviewDrawer({
   const activeDiffEntries = activeApproval?.human_override_diff
     ? Object.entries(activeApproval.human_override_diff)
     : [];
-  const canActOnGate = activeApproval?.decision === "ACTIVE_PENDING";
+  const canActOnGate = canDecide && activeApproval?.decision === "ACTIVE_PENDING";
 
   return (
     <section
@@ -710,11 +720,12 @@ export function HitlReviewDrawer({
       <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
         <div>
           <h2 className="text-xl font-extrabold tracking-tight text-ink">
-            Tindakan yang perlu Anda tinjau
+            {batchStatus === "COMPLETED" ? "Hasil keputusan dan dokumen" : "Tinjauan laporan"}
           </h2>
           <p className="text-xs text-muted sm:text-sm">
-            Tidak ada dokumen yang dikirim otomatis. Buka tiap langkah, cek
-            angkanya, lalu setujui atau lewati.
+            {batchStatus === "COMPLETED" ? "Keputusan telah dicatat. Tidak ada dokumen yang dikirim atau harga toko yang diubah otomatis."
+              : canDecide ? "Tidak ada dokumen yang dikirim otomatis. Buka tiap langkah, cek angkanya, lalu setujui atau lewati."
+              : "Anda dapat membaca draf dan mengunduh dokumen yang telah disetujui."}
           </p>
         </div>
         {batchStatus === "COMPLETED" && (
@@ -792,7 +803,7 @@ export function HitlReviewDrawer({
                         : "border border-charcoal/20 bg-cream-soft text-ink hover:bg-border-soft/60"
                     }`}
                   >
-                    {approval.decision === "ACTIVE_PENDING"
+                    {canDecide && approval.decision === "ACTIVE_PENDING"
                       ? "Tinjau & Setujui"
                       : approval.decision === "QUEUED_PENDING"
                         ? "Lihat Draf"
@@ -874,6 +885,9 @@ export function HitlReviewDrawer({
                     : activeApproval.gate_type === "GATE_2_TAX_PMK37"
                       ? "Persetujuan membuka PDF simulasi pajak. Perubahan identitas disimpan untuk laporan ini. Tidak ada pelaporan otomatis."
                       : "Persetujuan membuka PDF rincian klaim. Periksa ketentuan diskon, retur dan ongkir sebelum mengirimnya sendiri."}</p>
+                  {canActOnGate && activeApproval.gate_type === "GATE_2_TAX_PMK37" && storeContext.owner_name === "Belum diisi" && (
+                    <p role="note">Profil pajak belum lengkap. Dokumen ini hanya simulasi. Jangan masukkan identitas asli. Pilih Lewati jika data belum siap.</p>
+                  )}
                   <p>Menolak melewati tindakan ini. Keputusan dicatat dan tidak dapat diubah.</p>
                   {asObject(activePayload.verifier_status).fallback_used === true && <p>Mode cadangan · Draf dibuat dari perhitungan lokal.</p>}
                 </div>
@@ -898,7 +912,7 @@ export function HitlReviewDrawer({
                           <p>Cara memperbaiki: {errorState.fix}</p>
                         </div>
                       </div>
-                      {errorState.retryDecision && (
+                      {canActOnGate && errorState.retryDecision && (
                         <button
                           type="button"
                           onClick={() =>

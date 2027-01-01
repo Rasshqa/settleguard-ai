@@ -1,6 +1,6 @@
 import { getPool } from "@/lib/db/pool";
 import { requestOwner } from "@/lib/session";
-import type { AgentSseEvent } from "@/lib/agent/events";
+import { progressFrame, type AgentSseEvent } from "@/lib/agent/events";
 import { runAuditPipelineWithEvents } from "@/lib/agent/graph";
 
 export const runtime = "nodejs";
@@ -40,7 +40,7 @@ export async function GET(
       const send = (event: AgentSseEvent) => {
         if (closed) return;
         try {
-          controller.enqueue(encoder.encode(encodeSseFrame(event)));
+          controller.enqueue(encoder.encode(encodeSseFrame(progressFrame(threadId, event))));
         } catch {
           closed = true;
         }

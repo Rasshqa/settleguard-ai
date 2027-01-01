@@ -26,6 +26,7 @@ Snapshot awal sebelum merge. Cek [GitHub Issues](https://github.com/Rasshqa/sett
 | R10 | 6.4 | [#19](https://github.com/Rasshqa/settleguard-ai/issues/19) Lanjutkan atau batalkan investigasi dengan aman | Rashqa | P1 | [#17](https://github.com/Rasshqa/settleguard-ai/issues/17), [#18](https://github.com/Rasshqa/settleguard-ai/issues/18) | 2027-01-16 | BLOCKED |
 | F05 | 7.3 | [#20](https://github.com/Rasshqa/settleguard-ai/issues/20) Perbaiki hasil audit aksesibilitas dan bahasa | Fagian | P1 | [#4](https://github.com/Rasshqa/settleguard-ai/issues/4) | 2027-01-10 | BLOCKED |
 | R11 | 3.2,3.3,9.4 | [#21](https://github.com/Rasshqa/settleguard-ai/issues/21) Kontrak konektor dan bukti pemulihan | Rashqa | P2 | [#16](https://github.com/Rasshqa/settleguard-ai/issues/16) | 2027-01-22 | BLOCKED |
+| R13 | 7.3,8.2 | [#38](https://github.com/Rasshqa/settleguard-ai/issues/38) Perjelas demo publik dari beranda ke ringkasan hasil | Rashqa | P1 | [#2](https://github.com/Rasshqa/settleguard-ai/issues/2), [#9](https://github.com/Rasshqa/settleguard-ai/issues/9) | 2027-01-12 | IN_REVIEW |
 | F06 | 7.1,7.3 | [#22](https://github.com/Rasshqa/settleguard-ai/issues/22) Tampilkan perbandingan, simulasi dan laporan pemulihan | Fagian | P2 | [#21](https://github.com/Rasshqa/settleguard-ai/issues/21), [#11](https://github.com/Rasshqa/settleguard-ai/issues/11) | 2027-01-25 | BLOCKED |
 
 | § selesai atau berkelanjutan | Owner | Bukti dan koordinasi |

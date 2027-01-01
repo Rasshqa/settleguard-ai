@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { AnimatePresence, m } from "framer-motion";
 import { FileCheck2, RotateCcw, ShieldAlert, ShieldCheck } from "lucide-react";
-import { HeroCtaGroup } from "./DemoLaunchButton";
+import { DemoLaunchButton } from "./DemoLaunchButton";
 import { EASE_OUT_EXPO } from "./LandingMotionProvider";
 
 const CHAIN_ITEMS = [
@@ -29,16 +29,16 @@ const CHAIN_ITEMS = [
 
 const GUARANTEES = [
   {
-    title: "Angka selalu cocok",
-    body: "Setiap nominal pada surat klaim dicocokkan ulang dengan hitungan asli agar selisih tetap Rp0.",
+    title: "Pengecekan nominal",
+    body: "Sistem membandingkan nominal pada draf klaim dengan hasil perhitungan pesanan.",
   },
   {
-    title: "Dokumen siap pakai",
-    body: "Begitu Anda menyetujui, surat klaim PDF, surat pajak PDF, dan daftar harga baru CSV langsung siap diunduh.",
+    title: "Persetujuan dokumen",
+    body: "Setelah kamu setujui, unduh surat klaim dan simulasi pajak dalam PDF atau daftar harga dalam CSV.",
   },
   {
-    title: "Data terpisah otomatis",
-    body: "Setiap file yang Anda unggah diproses di ruang kerja tersendiri sehingga tidak tercampur dengan pengguna lain.",
+    title: "Sesi terpisah",
+    body: "Kamu hanya bisa membuka hasil pemeriksaan dari sesi browser yang membuatnya.",
   },
 ];
 
@@ -55,18 +55,16 @@ export function TrustProofSection() {
         <div className="grid gap-10 border-b border-white/15 pb-14 lg:grid-cols-12 lg:items-start">
           <div className="space-y-5 lg:col-span-5">
             <p className="font-mono text-xs font-bold tracking-wider text-lime uppercase">
-              Bukti Riwayat Anti-Diubah
+              Jejak audit
             </p>
             <h2
               id="bukti-riwayat-heading"
-              className="text-3xl font-extrabold tracking-tight text-white sm:text-4xl"
+              className="text-3xl font-extrabold tracking-[-.045em] text-white sm:text-5xl"
             >
-              Coba ubah satu angka. Riwayat langsung memberi tanda.
+              Bagaimana kalau satu angka berubah?
             </h2>
             <p className="text-sm leading-relaxed text-zinc-300 sm:text-base">
-              Setiap langkah pengecekan dan keputusan Anda dikunci berurutan.
-              Bila ada satu huruf atau angka berubah di tengah jalan, sistem
-              langsung menunjukkan baris mana yang tidak asli.
+              Coba ubah satu angka pada contoh ini. Hasil verifikasi menunjukkan bagian riwayat yang berbeda dari catatan awal.
             </p>
 
             <button
@@ -82,12 +80,12 @@ export function TrustProofSection() {
               {tampered ? (
                 <>
                   <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Kembalikan Data Asli</span>
+                  <span>Pulihkan contoh</span>
                 </>
               ) : (
                 <>
                   <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Simulasikan Perubahan 1 Angka</span>
+                  <span>Ubah satu angka</span>
                 </>
               )}
             </button>
@@ -172,14 +170,13 @@ export function TrustProofSection() {
         <div className="flex flex-col justify-between gap-8 pt-12 lg:flex-row lg:items-center">
           <div className="max-w-xl space-y-2">
             <h3 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
-              Siap cek laporan toko Anda sekarang?
+              Siap memeriksa potongan toko?
             </h3>
             <p className="text-sm text-zinc-300 sm:text-base">
-              Mulai dari data contoh bawaan atau langsung unggah file penjualan
-              Anda sendiri.
+              Coba dengan 25 pesanan simulasi. Kamu bisa melihat bukti sebelum menyetujui dokumen.
             </p>
           </div>
-          <HeroCtaGroup tone="dark" />
+          <DemoLaunchButton label="Coba data contoh" className="shrink-0 px-6 py-3" />
         </div>
       </div>
     </section>

@@ -2,6 +2,7 @@ import { uploadSession, sessionCookie } from "@/lib/session";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
+import { allowsLocalImport } from "@/lib/upload/local-import";
 import { canonicalJson } from "@/lib/hitl/canonical";
 import { appendAuditChainLog } from "@/lib/audit/hash-chain";
 import { z } from "zod";
@@ -206,9 +207,7 @@ export async function POST(request: Request) {
     const contentType = (request.headers.get("content-type") ?? "").toLowerCase();
 
     // Custom inputs are for an explicitly enabled local development database only.
-    const local = process.env.NODE_ENV === "development" &&
-      process.env.SG_LOCAL_IMPORT === "1" &&
-      ["127.0.0.1", "localhost"].includes(new URL(process.env.DATABASE_URL || "postgresql://invalid").hostname);
+    const local = allowsLocalImport();
     const denied = () => NextResponse.json(
       { error: "Demo publik hanya menerima preset standar atau schema drift." }, { status: 403 }
     );

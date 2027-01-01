@@ -28,3 +28,47 @@ Pratinjau sementara #53 tidak menjadi riwayat.
   sebelum menampilkan tren. Jangan menyimpulkan versi yang hilang.
 - Peninjau manusia perlu memeriksa kesesuaian peran, hasil tersimpan dan
   kebijakan retensi. Codex membantu menulis implementasi dan tes sintetis.
+
+## Uji penghapusan satu audit terminal
+
+Status #17 tetap BLOCKED pada #16. [Spesifikasi tim](team/SPEC.md) butir
+5 meminta kontrol penghapusan untuk Owner. [Kebijakan privasi](../src/app/privacy/page.tsx)
+bagian 4 mengarahkan permintaan melalui tim legal. [ADR 0006](adr/0006-merchant-store-access.md)
+belum menetapkan izin untuk menghapus permanen. FK batch juga menghapus
+seluruh rantai audit dan keputusan. Belum ada keputusan apakah bukti
+penghapusan terpisah diperlukan, apa yang boleh dipertahankan, dan bagaimana
+menangani penggunaan ulang kunci unggah setelah batch hilang.
+
+Oleh karena itu, helper hanya ada di [tes](../tests/history-delete.test.ts).
+Tidak ada endpoint, UI, cron, perubahan masa simpan atau kebijakan.
+Jalankan hanya dengan PostgreSQL lokal sekali pakai berakhiran _test yang
+sudah dimigrasi melalui npm run db:migrate. Gunakan
+`npm test -- tests/history-delete.test.ts`.
+
+Kontrak kandidat yang diuji:
+
+- Origin persis, sesi aktif dan keanggotaan Owner dikunci di transaksi.
+  Konfirmasi HAPUS diikuti UUID batch. ID thread dibaca dari batch.
+- Hanya COMPLETED atau FAILED. Kunci baris dan advisory lock yang sama
+  dengan graph mencegah tabrakan dengan SSE dan rekonsiliasi keputusan.
+  Status lain, graph sibuk atau relasi silang yang tidak konsisten ditolak.
+- Satu transaksi menghapus writes, blobs dan checkpoints semua namespace
+  thread terkait serta batch dan turunan FK. PostgresSaver.deleteThread
+  membuka transaksi sendiri sehingga tidak dapat menjamin rollback bersama.
+  Uji memakai skema checkpoint v5. Periksa ulang skema saat upgrade.
+- Percobaan ulang tidak mengubah keadaan. ID hilang dan lintas toko sama-sama
+  menghasilkan 404. Checkpoint yatim tanpa batch tidak disentuh karena
+  kepemilikannya tidak terbukti. Sesudah penghapusan, verifikasi log
+  melaporkan batch tidak ditemukan. Rollback mempertahankan rantai valid.
+- Bukti ini terbatas pada database aktif dan penulis yang memakai lock
+  tersebut. Cadangan, salinan eksternal, dokumen yang sudah diunduh dan
+  pembersihan yatim memerlukan keputusan operasional tersendiri.
+
+## Catatan review integrasi terpisah
+
+QA lokal #45–54 pada b1d441d (tidak dipublikasikan) lulus 154 tes dan dua
+alur Chromium sintetis. Saat menggabungkan #50 dan #53, jalur selisih
+NEEDS_VERIFICATION kembali sebelum validasi foto opsional. Foto tidak
+disimpan pada jalur ini. Sepakati apakah harus menolak foto invalid atau
+menandainya tidak diproses, lalu tambahkan regresi gabungan. Bukti QA
+gabungan tersebut terpisah dari pengujian draft ini yang berbasis #54.

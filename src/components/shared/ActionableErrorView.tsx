@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { AlertCircle, ArrowLeft, Home, ShieldCheck } from "lucide-react";
+import { AlertCircle, ArrowLeft, Home } from "lucide-react";
+import Image from "next/image";
 
 interface ActionableErrorViewProps {
   code?: string;
@@ -33,7 +34,7 @@ export function ActionableErrorView({
             <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>SettleGuard AI</span>
           </Link>
-          <ShieldCheck className="h-5 w-5 text-charcoal" aria-hidden="true" />
+          <Image src="/settleguard-logo.png" width={24} height={24} alt="" className="size-6 object-contain" />
         </div>
       </header>
 

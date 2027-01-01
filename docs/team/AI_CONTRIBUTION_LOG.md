@@ -10,7 +10,7 @@ Astra membatasi informasi prompt dan memeriksa kesesuaian resi Vision. Dua regre
 
 | Issue | Manusia penanggung jawab | Bantuan AI | Bukti | Review manusia |
 |---|---|---|---|---|
-| #4 | Fagian | Hermes Agent menjalankan pengujian Playwright headless dua ukuran, pengumpulan metrik DOM/A11y, verifikasi 2D Lite & keyboard, dan penyusunan laporan baseline F01. | [Laporan Baseline QA](qa/F01-BASELINE-REPORT.md) | Menunggu review |
+| #4 | Fagian | Hermes Agent menjalankan pengujian Playwright headless dua ukuran, pengumpulan metrik DOM/A11y, verifikasi 2D Lite & keyboard, dan penyusunan laporan baseline F01 (termasuk revisi review: matriks reduced-motion 1280 px, provenance bukti, dan run ulang di `2808c29`). | [Laporan Baseline QA](qa/F01-BASELINE-REPORT.md) · [Artefak run](qa/f01/README.md) | Menunggu review ulang |
 | #26 | Rashqa | Astra memperbarui dependensi, menguji checkpoint lintas versi dan memeriksa hasil audit | [Bukti dan batasan](DEPENDENCIES.md) | Belum tercatat |
 | #13 | Rashqa | Atas arahan Rashqa untuk melanjutkan lintas peran, Astra memperbarui paket SheetJS, memeriksa aturan dan menjalankan QA browser untuk kandidat freeze. Lihat [hasil, kegagalan awal dan batas pengujian](FREEZE.md). Bukti tersebut mendukung #7 dan #12. Tidak ada klaim bahwa Arsa atau Fagian telah memeriksa atau menyetujui hasil ini. Review manusia masih menunggu. | [Pra-freeze](FREEZE.md) | Belum tercatat |
 | #1 | Rashqa | Astra/Codex menginventarisasi baseline, menyusun spesifikasi, issue, panduan dan CI | [Laporan](../../IMPROVEMENT_REPORT.md) | Belum tercatat |

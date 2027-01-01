@@ -48,3 +48,26 @@ it("preserves IDs in a BOM-prefixed, tab-delimited CSV", () => {
   validateMerchantReport(data, "shopee");
   expect(data.rows[0].order_id).toBe(id);
 });
+
+it("requires a bijection and validates mapped values before auditing", async () => {
+  const { merchantTable } = await import("@/lib/upload/merchant-report");
+  const { suggestions } = await import("@/lib/upload/columns");
+  const names: string[] = headers.map(h => h === "order_id" ? "Nomor Pesanan" : h === "admin_fee_idr" ? "Admin Fee" : h);
+  expect(suggestions(names)).toEqual(names);
+  expect(suggestions([...headers, "Order Number"])[1]).toBe("order_id");
+  expect(suggestions([...names, "Order Number"])[1]).toBe("");
+  const csv = (values = record, head = names) => Buffer.from([head, values].map(r => [...r].reverse().join(",")).join("\n"));
+  const read = (bytes: Buffer, keys: unknown = names) => {
+    const data = merchantTable(bytes, undefined, JSON.stringify(keys));
+    validateMerchantReport(data, "shopee");
+    return data.rows[0];
+  };
+  expect(read(csv())).toMatchObject({ order_id: id, admin_fee_idr: "4000" });
+  for (const bad of [null, {}, names.slice(1), names.map((v, i) => i === 1 ? names[0] : v),
+    names.map((v, i) => i === 1 ? "unknown" : v)]) expect(() => read(csv(), bad)).toThrow();
+  expect(() => read(csv(record, names.map((v, i) => i === 1 ? "Admin_Fee" : v)))).toThrow();
+  for (const [i, value] of [[1, "1.234E+20"], [1, "Total"], [3, "2026-02-30"], [5, ""], [6, "0"], [7, "0.5"]]) {
+    expect(() => read(csv(record.map((v, j) => i === j ? value : v)))).toThrow();
+  }
+  expect(() => read(Buffer.from(csv() + "\n" + csv().toString().split("\n")[1]))).toThrow();
+});

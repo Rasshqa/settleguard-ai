@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 import { origin } from "@/lib/merchant/http";
 import { boundedBody } from "@/lib/upload/body";
-import { merchantInputs, validateMerchantReport } from "@/lib/upload/merchant-report";
+import { merchantTable, merchantInputs, validateMerchantReport } from "@/lib/upload/merchant-report";
 import { allowsLocalImport } from "@/lib/upload/local-import";
 import { canonicalJson } from "@/lib/hitl/canonical";
 import { appendAuditChainLog } from "@/lib/audit/hash-chain";
@@ -555,7 +555,7 @@ export async function POST(request: Request) {
       const fileBuffer = Buffer.from(await fileEntry.arrayBuffer());
       let parsedSheet;
       try {
-        parsedSheet = parseSpreadsheetBuffer(fileEntry.name, fileBuffer, inputs?.sheetName);
+        parsedSheet = inputs ? merchantTable(fileBuffer, inputs.sheetName, inputs.mapping) : parseSpreadsheetBuffer(fileEntry.name, fileBuffer);
       } catch (error) {
         if (error instanceof UploadValidationError) throw error;
         throw new UploadValidationError("File laporan tidak dapat dibaca.");
@@ -594,6 +594,7 @@ export async function POST(request: Request) {
       if (key) {
         fingerprint = uploadFingerprint({
           fileName, storeContext, evidenceImages,
+          ...(inputs?.mapping ? { mapping: inputs.mapping } : {}),
           ...(inputs?.sheetName ? { sheet: inputs.sheetName } : {}),
           fileDigest: crypto.createHash("sha256").update(fileBuffer).digest("hex"),
         });
@@ -632,6 +633,7 @@ export async function POST(request: Request) {
       storedContext = {
         ...storeContext,
         _ingest: {
+          ...("provenance" in parsedSheet ? { provenance: parsedSheet.provenance } : {}),
           headers: parsedSheet.headers,
           raw_rows: parsedSheet.rows,
           evidence_images: evidenceImages,

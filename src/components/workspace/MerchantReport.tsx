@@ -154,7 +154,7 @@ export default function MerchantReport({ children }: { children: React.ReactNode
               void run(() => upload(data));
             }}>
               <h3 className="text-lg font-bold">Periksa laporan toko</h3>
-              <p className="text-sm">Satu marketplace dan satu tahun per file. Maksimal 200 transaksi dan 2 MB. Gunakan kolom templat di CSV atau satu lembar detail XLSX. Untuk Excel, simpan ID pesanan sebagai teks dan letakkan judul kolom di 16 baris pertama. Isi tanggal YYYY-MM-DD dan HPP total tiap pesanan (cogs_idr) lebih dari nol. Tulis Rupiah bulat tanpa pemisah.</p>
+              <p className="text-sm">Satu marketplace dan satu tahun per file. Maksimal 200 transaksi dan 2 MB. Siapkan 16 kolom sesuai templat di CSV atau satu lembar detail XLSX. Jika namanya berbeda, cocokkan kolom setelah memilih file. Untuk Excel, simpan ID pesanan sebagai teks dan letakkan judul kolom di 16 baris pertama. Isi tanggal YYYY-MM-DD dan HPP total tiap pesanan (cogs_idr) lebih dari nol. Tulis Rupiah bulat tanpa pemisah.</p>
               <label className="block">Marketplace
                 <select name="marketplace" required defaultValue="" className={field + " text-ink"}>
                   <option disabled value="">Pilih sumber laporan</option>

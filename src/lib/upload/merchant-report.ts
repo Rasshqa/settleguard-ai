@@ -1,5 +1,17 @@
-import { CANONICAL_HEADERS } from "@/lib/demo/bundles";
+import { mapTable, reportTable, SheetError } from "./detail-sheet";
+import { CANONICAL_HEADERS, CANONICAL_HEADER_HASH } from "@/lib/demo/bundles";
 import { type ParsedSpreadsheet, UploadValidationError } from "./parse";
+
+export function merchantTable(bytes: Uint8Array, sheetName: string | undefined, mapping: FormDataEntryValue | null) {
+  try {
+    const source = reportTable(bytes, sheetName);
+    const table = mapTable(source, mapping === null ? undefined : JSON.parse(String(mapping)));
+    return { ...table, is_canonical: true, header_hash: CANONICAL_HEADER_HASH,
+      provenance: { sheet: sheetName ?? null, header_row: table.headerRow, columns: table.columns } };
+  } catch (error) {
+    throw new UploadValidationError(error instanceof SheetError ? error.message : "Periksa format file dan pemetaan kolom.");
+  }
+}
 
 // The demo mapper tolerates missing values. Never silently coerce a merchant's amounts.
 export function validateMerchantReport(sheet: ParsedSpreadsheet, marketplace: string) {
@@ -39,9 +51,11 @@ export function validateMerchantReport(sheet: ParsedSpreadsheet, marketplace: st
 
 export function merchantInputs(form: FormData) {
   const keys = ["file", "marketplace", "ytd_prior_revenue_idr", "margin_percent"];
+  if (form.has("column_map")) keys.push("column_map");
   const file = form.get("file");
+  if (!(file instanceof File) || !/\.(csv|xlsx)$/i.test(file.name)) throw new UploadValidationError("Gunakan CSV atau XLSX.");
   let sheetName: string | undefined;
-  if (file instanceof File && /\.xlsx$/i.test(file.name)) {
+  if (/\.xlsx$/i.test(file.name)) {
     const sheet = form.get("sheet_name");
     if (typeof sheet !== "string" || !sheet.trim() || sheet.length > 31) {
       throw new UploadValidationError("Pilih lembar detail transaksi Excel.");
@@ -62,5 +76,5 @@ export function merchantInputs(form: FormData) {
   if (typeof margin !== "string" || !/^[1-9]\d?$/.test(margin) || Number(margin) > 95) {
     throw new UploadValidationError("Isi target margin 1–95 persen.");
   }
-  return { market, sheetName, ytd_prior_revenue_idr: Number(prior), target_margin_bps: Number(margin) * 100 };
+  return { market, sheetName, mapping: form.get("column_map"), ytd_prior_revenue_idr: Number(prior), target_margin_bps: Number(margin) * 100 };
 }

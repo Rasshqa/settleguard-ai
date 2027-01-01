@@ -408,6 +408,7 @@ it("binds a real report to the active store and checks membership before parsing
   const excel = (cookie: string, sheets: string[], target = shop, from = origin) => {
     const body = new FormData();
     body.set("file", new File([bytes], "report.xlsx"));
+    body.set("column_map", JSON.stringify(sample.split("\n")[0].split(",")));
     body.set("marketplace", "shopee");
     body.set("ytd_prior_revenue_idr", "0");
     body.set("margin_percent", "15");

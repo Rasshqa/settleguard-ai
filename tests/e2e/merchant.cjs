@@ -86,6 +86,17 @@ async function run() {
       await page.getByRole("combobox", { name: "Marketplace" }).selectOption(market);
       await page.getByLabel("Omzet sebelum laporan (Rp)").fill("499900000");
       await page.getByLabel("Target margin (%)").fill("15");
+      if (seed !== "7") {
+        const book = XLSX.read(file.buffer, { type: "buffer", raw: true });
+        const tab = ext === "csv" ? "Sheet1" : "Detail";
+        const matrix = XLSX.utils.sheet_to_json(book.Sheets[tab], { header: 1, defval: "" });
+        const start = ext === "csv" ? 0 : 3;
+        const renamed = { order_id: "Nomor Pesanan", gross_amount_idr: "Nilai Dagang", admin_fee_idr: "Admin Fee" };
+        matrix[start] = matrix[start].map(h => renamed[h] || h);
+        for (const row of matrix.slice(start)) row.reverse();
+        book.Sheets[tab] = XLSX.utils.aoa_to_sheet(matrix);
+        file.buffer = XLSX.write(book, { type: "buffer", bookType: ext });
+      }
       await page.getByLabel("File laporan").setInputFiles(file);
       if (ext === "xlsx") {
         const sheet = page.getByRole("combobox", { name: "Lembar detail transaksi" });
@@ -99,6 +110,16 @@ async function run() {
         await page.getByText(/baris 4 .*3 transaksi .*000123456789012345672/).waitFor();
         assert.equal(await count(), before);
       }
+      if (seed !== "7") {
+        const grossField = page.getByRole("combobox", { name: "Penjualan bruto" });
+        await grossField.waitFor();
+        assert.equal(await page.getByRole("combobox", { name: "Biaya admin" }).inputValue(), "Admin Fee");
+        await grossField.selectOption("Admin Fee");
+        assert(await page.getByRole("button", { name: "Unggah dan periksa" }).isDisabled());
+        await grossField.selectOption("Nilai Dagang");
+        await page.getByLabel(/Saya sudah memeriksa/).check();
+        assert.equal(await count(), before);
+      }
       if (process.env.QA_OUT) await page.screenshot({ path: process.env.QA_OUT + "/merchant-" + ext + ".png" });
       const uploaded = page.waitForResponse(res => res.url().endsWith("/audits/upload"));
       await page.getByRole("button", { name: "Unggah dan periksa" }).click();
@@ -109,6 +130,13 @@ async function run() {
       const thread_id = new URL(page.url()).pathname.split("/").at(-1);
       await page.getByRole("button", { name: "Tinjau Langkah Berikutnya" }).waitFor();
       const state = await (await page.request.get(base + "/api/v1/audits/" + thread_id + "/state")).json();
+      if (seed !== "7") {
+        const source = await db.query("SELECT store_context->'_ingest'->'provenance' AS src FROM settlement_batches WHERE thread_id=$1", [thread_id]);
+        const { src } = source.rows[0];
+        assert.equal(src.sheet, ext === "csv" ? null : "Detail");
+        assert.equal(src.header_row, ext === "csv" ? 1 : 4);
+        assert.equal(src.columns.gross_amount_idr, "Nilai Dagang");
+      }
       assert.equal(state.batch.status, "WAITING_HITL");
       assert.equal(state.batch.store_name, role + run);
       const summary = state.deterministic_summary;

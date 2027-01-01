@@ -54,3 +54,19 @@ Ekspektasi di bawah dihitung manual dari tiga pesanan tiap file. Pesanan pertama
 Contoh XLSX sintetis nomor 2 memiliki lembar Summary dan Detail. Unduh lalu pilih file. Tombol unggah belum aktif sebelum lembar dipilih. Pilih Summary untuk melihat penolakan, kemudian Detail untuk memeriksa judul di baris 4, tiga transaksi dan ID teks 000123456789012345672. Gunakan konteks contoh nomor 2 di atas. Hanya tiga transaksi itu yang masuk ke audit. Pratinjau membaca file di browser dan server memeriksa ulang pilihan bernama sheet_name saat menerima multipart.
 
 Gunakan satu tabel dengan judul lengkap sesuai templat di 16 baris pertama. Baris pengantar boleh memuat paling banyak dua isian per baris. Simpan ID pesanan sebagai teks. Pisahkan ringkasan, hapus subtotal dan jangan gabungkan beberapa tabel dalam satu lembar. Batas tetap 200 baris setelah judul, 2 MB per file dan permintaan di bawah 4 MB. CSV berawalan BOM dengan pemisah tab diuji memakai ekstensi .csv. Belum ada verifikasi ekspor asli Shopee atau TikTok Shop Indonesia.
+
+### Pemetaan kolom merchant
+
+`merchant.cjs` membalik urutan kolom CSV dan XLSX sintetis, mengganti tiga
+judul, memeriksa saran Indonesia/Inggris dan memilih “Nilai Dagang” secara
+manual. Pratinjau tidak membuat batch. Tes memeriksa sumber kolom di
+`_ingest.provenance`, ID teks panjang dan hasil hitung independen.
+
+CSV UTF-8 memakai judul di baris pertama. XLSX memakai satu lembar detail
+dan aturan judul #46. Semua 16 kolom templat harus tersedia. Nama baku
+dipertahankan, saran alias lain harus diperiksa sebelum mengirim. Kolom
+tambahan diabaikan. API menerima `column_map` sebagai array JSON berisi
+judul asli dalam urutan CANONICAL_HEADERS. Server membaca ulang file dan
+memeriksa pilihan serta nilai. Pemetaan tidak mengubah format tanggal,
+satuan, kode marketplace atau tanda nominal. Nama kolom saja tidak dapat
+membuktikan makna angka. Belum ada verifikasi ekspor asli marketplace Indonesia.

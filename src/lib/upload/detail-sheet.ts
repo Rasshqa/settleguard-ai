@@ -1,5 +1,6 @@
 import * as XLSX from "xlsx";
-import { CANONICAL_HEADERS } from "./columns";
+import Papa from "papaparse";
+import { CANONICAL_HEADERS, normalize } from "./columns";
 
 export const MAX_UPLOAD_ROWS = 200;
 export const MAX_SPREADSHEET_BYTES = 2 * 1024 * 1024;
@@ -18,7 +19,18 @@ export function sheetNames(bytes: Uint8Array) {
 }
 
 // Read only the selected sheet. Browser preview and server use the same rules.
-export function detailSheet(bytes: Uint8Array, name: string) {
+export function reportTable(bytes: Uint8Array, name?: string) {
+  if (name === undefined) {
+    if (bytes.length > MAX_SPREADSHEET_BYTES) throw new SheetError("Maksimal 2 MB.");
+    const csv = Papa.parse<string[]>(new TextDecoder("utf-8", { fatal: true }).decode(bytes), {
+      skipEmptyLines: true, delimitersToGuess: [",", ";", "\t"],
+    });
+    const [head, ...data] = csv.data;
+    if (!head || csv.errors.length || data.some(row => row.length !== head.length)) {
+      throw new SheetError("Periksa pemisah dan jumlah kolom CSV.");
+    }
+    return table(head.map(h => h.trim()), data, 1);
+  }
   checkFile(bytes);
   const names = sheetNames(bytes);
   const index = names.indexOf(name);
@@ -41,21 +53,46 @@ export function detailSheet(bytes: Uint8Array, name: string) {
   const header = matrix.findIndex(row => row.filter(v => String(v).trim()).length > 2);
   const headers = (matrix[header] ?? []).map(value => String(value).trim());
   while (headers.at(-1) === "") headers.pop();
-  if (header < 0 || header >= HEADER_LIMIT || headers.length !== CANONICAL_HEADERS.length ||
-      !CANONICAL_HEADERS.every(key => headers.includes(key))) {
-    throw new SheetError("Gunakan satu baris judul lengkap sesuai templat di 16 baris pertama. Maksimal dua isian per baris pengantar.");
+  if (header < 0 || header >= HEADER_LIMIT) {
+    throw new SheetError("Gunakan satu baris judul lengkap di 16 baris pertama. Maksimal dua isian per baris pengantar.");
   }
   if (range.e.r - header > MAX_UPLOAD_ROWS) throw new SheetError("Maksimal 200 transaksi.");
-  const rows: Record<string, unknown>[] = [];
-  for (const row of matrix.slice(header + 1)) {
-    if (row.every(value => value === "")) continue;
-    const id = row[headers.indexOf("order_id")];
-    if (typeof id !== "string" || !id.trim() || /^(order_id|total|subtotal|grand total|jumlah)(\b|_)/i.test(id.trim()) ||
-        row.slice(headers.length).some(value => value !== "")) {
-      throw new SheetError("Gunakan ID pesanan berformat teks. Hapus judul berulang, total dan kolom tambahan.");
-    }
-    rows.push(Object.fromEntries(headers.map((key, i) => [key, row[i]])));
+  return table(headers, matrix.slice(header + 1), header + 1);
+}
+
+function table(headers: string[], data: unknown[][], headerRow: number) {
+  if (headers.length < CANONICAL_HEADERS.length || headers.length > 128 ||
+      headers.some(h => !h || h.length > 128) || new Set(headers.map(normalize)).size !== headers.length) {
+    throw new SheetError("Periksa judul kolom. Gunakan 16–128 nama unik, tanpa kolom kosong.");
   }
-  if (!rows.length) throw new SheetError("Lembar ini belum berisi transaksi.");
-  return { headers, rows, headerRow: header + 1 };
+  const rows = data.filter(row => row.some(v => v !== ""));
+  if (!rows.length || rows.length > MAX_UPLOAD_ROWS || rows.some(row => row.slice(headers.length).some(v => v !== ""))) {
+    throw new SheetError("Gunakan 1–200 transaksi tanpa data di luar kolom.");
+  }
+  return { headers, rows, headerRow };
+}
+
+export function mapTable(source: ReturnType<typeof reportTable>, mapping?: unknown) {
+  const { headers, headerRow } = source;
+  const fields = [...CANONICAL_HEADERS];
+  const selected = mapping === undefined ? fields : mapping;
+  if (!Array.isArray(selected) || selected.length !== fields.length ||
+      new Set(selected).size !== fields.length || (mapping === undefined && headers.length !== fields.length) ||
+      selected.some((h, i) => !headers.includes(h) || (headers.includes(fields[i]) && h !== fields[i]))) {
+    throw new SheetError("Cocokkan setiap kolom wajib dengan satu judul berbeda. Pertahankan nama baku yang sudah ada.");
+  }
+  const indices = selected.map(h => headers.indexOf(h));
+  const rows = source.rows.map(row => {
+    const id = row[indices[1]];
+    if (typeof id !== "string" || !id.trim() || /^(order_id|total|subtotal|grand total|jumlah|rekap|summary|ringkasan)(\b|_)/i.test(id.trim()) ||
+        /^[+-]?\d+(?:[.,]\d+)?e[+-]?\d+$/i.test(id.trim())) {
+      throw new SheetError("Gunakan ID pesanan berformat teks. Hapus judul berulang dan total.");
+    }
+    return Object.fromEntries(fields.map((key, i) => [key, row[indices[i]]]));
+  });
+  return { headers: fields, rows, headerRow, columns: Object.fromEntries(fields.map((key, i) => [key, selected[i]])) };
+}
+
+export function detailSheet(bytes: Uint8Array, name: string) {
+  return mapTable(reportTable(bytes, name));
 }

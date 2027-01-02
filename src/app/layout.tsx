@@ -16,6 +16,7 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: "SettleGuard AI | Cek Potongan & Pajak Toko Online",
+  icons: { icon: "/settleguard-logo.png", apple: "/settleguard-logo.png" },
   description:
     "Cek otomatis potongan admin marketplace, ongkir retur COD, batas pajak Rp500 juta, dan harga jual yang mulai rugi untuk penjual Shopee dan TikTok Shop.",
 };

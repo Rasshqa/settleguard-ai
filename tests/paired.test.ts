@@ -1,0 +1,39 @@
+import { expect, it } from "vitest";
+import { ORDER_FIELDS, RELEASE_FIELDS } from "@/lib/upload/columns";
+import { pairedTable } from "@/lib/upload/paired";
+import { merchantInputs } from "@/lib/upload/merchant-report";
+
+const order = ["shopee", "00012345678901234567", "A", "2026-01-09", "1", "100000", "40000", "false", "", "", "", "", ""];
+const payment = [...order.slice(0, 3), "100000", "6000", "1000", "93000", "RELEASED"];
+const csv = (rows: string[][]) => rows.map(r => r.join(",")).join("\n");
+function pair(payments: string[][], orders = [order], map = RELEASE_FIELDS) {
+  const body = new FormData();
+  const bytes = Buffer.from(csv([ORDER_FIELDS, ...orders]));
+  body.set("file", new File([bytes], "orders.csv"));
+  body.set("release_file", new File([csv([RELEASE_FIELDS, ...payments])], "paid.csv"));
+  body.set("marketplace", "shopee");
+  body.set("margin_percent", "15");
+  body.set("ytd_prior_revenue_idr", "0");
+  body.set("pair", "1");
+  body.set("column_map", JSON.stringify(ORDER_FIELDS));
+  body.set("release_column_map", JSON.stringify(map));
+  return pairedTable(bytes, merchantInputs(body));
+}
+it("joins exact text keys and records both source positions", async () => {
+  const data = await pair([payment]);
+  expect(data.rows[0]).toMatchObject({ order_id: order[1], net_payout_idr: "93000" });
+  expect(data.provenance.links).toEqual([{ order: 2, release: 2 }]);
+  expect(data.provenance.orders.sha256).not.toBe(data.provenance.releases.sha256);
+});
+it("rejects duplicates, orphan rows and invalid column selection", async () => {
+  await expect(pair([payment, payment])).rejects.toThrow(/berulang/);
+  await expect(pair([payment], [order, order])).rejects.toThrow(/berulang/);
+  await expect(pair([payment, payment.with(1, "X")])).rejects.toThrow(/tidak ditemukan/);
+  await expect(pair([payment], [order], RELEASE_FIELDS.with(4, "order_id"))).rejects.toThrow(/kolom/);
+});
+it("refuses partial, nonfinal, mismatched and malformed releases", async () => {
+  for (const [index, value] of [[0, "tiktok_shop"], [1, "12345678901234567"], [1, "Total"], [2, "a"], [2, ""],
+    [3, "90000"], [4, ""], [5, "1.5"], [6, "93001"], [7, "PENDING"], [7, "PARTIAL"]] as const) {
+    await expect(pair([payment.with(index, value)])).rejects.toThrow();
+  }
+});

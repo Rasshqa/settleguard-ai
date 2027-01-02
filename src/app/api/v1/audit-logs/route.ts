@@ -1,4 +1,4 @@
-import { requestOwner } from "@/lib/session";
+import { requestScope } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getBatchAuditLogs } from "@/lib/audit/hash-chain";
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     const pool = getPool();
     const batchCheck = await pool.query(
       `SELECT id FROM settlement_batches WHERE id = $1 AND owner_hash = $2 LIMIT 1`,
-      [batchId, requestOwner(request)]
+      [batchId, await requestScope(request)]
     );
 
     if (batchCheck.rowCount === 0) {

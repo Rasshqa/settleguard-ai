@@ -1,5 +1,5 @@
 import { getPool } from "@/lib/db/pool";
-import { requestOwner } from "@/lib/session";
+import { requestScope } from "@/lib/session";
 import { progressFrame, type AgentSseEvent } from "@/lib/agent/events";
 import { runAuditPipelineWithEvents } from "@/lib/agent/graph";
 
@@ -26,7 +26,7 @@ export async function GET(
     );
   }
 
-  const owner = requestOwner(_request);
+  const owner = await requestScope(_request, "prepare");
   if (!owner || !/^[a-zA-Z0-9_-]{1,128}$/.test(threadId) || !(await getPool().query(
     "SELECT 1 FROM settlement_batches WHERE thread_id=$1 AND owner_hash=$2", [threadId, owner]
   )).rowCount) return Response.json({ error: "Batch tidak ditemukan." }, { status: 404 });

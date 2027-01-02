@@ -1,4 +1,4 @@
-import { requestOwner } from "@/lib/session";
+import { requestScope } from "@/lib/session";
 import { reviewFields } from "@/lib/hitl/proposal";
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db/pool";
@@ -57,7 +57,7 @@ export async function GET(
        FROM settlement_batches
        WHERE thread_id = $1 AND owner_hash = $2
        LIMIT 1`,
-      [threadId, requestOwner(_request)]
+      [threadId, await requestScope(_request)]
     );
 
     if (batchRes.rowCount === 0) {

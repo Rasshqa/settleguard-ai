@@ -1,3 +1,4 @@
+import { storeActor, storeScope } from "@/lib/session";
 import { digest, reviewFields } from "./proposal";
 import { revisionContent } from "./canonical";
 import { reconcileGates } from "@/lib/agent/graph";
@@ -27,6 +28,7 @@ export type OverrideDiffMap = Record<
 
 export interface ResolveHitlGateInput {
   owner: string | null;
+  merchantSession?: string | null;
   proposalHash: string;
   proposalVersion: number;
   revisionHash?: string;
@@ -494,6 +496,7 @@ export async function resolveHitlGate(
   const pool = getPool();
   const client = await pool.connect();
 
+  let actorId: string | undefined;
   let updatedApproval: HitlApproval;
   let nextGate: GateType | null = null;
   let batchStatus: BatchStatus = "WAITING_HITL";
@@ -502,6 +505,13 @@ export async function resolveHitlGate(
 
   try {
     await client.query("BEGIN");
+
+    if (input.merchantSession !== undefined || input.owner?.startsWith("store:")) {
+      const actor = await storeActor(input.merchantSession ?? null, "approve", client);
+      if (!actor) throw new HitlResolutionError(404, "Gate tidak ditemukan.");
+      actorId = actor.user_id;
+      input = { ...input, owner: storeScope(actor.store_id) };
+    }
 
     // Lock the parent before the gate, including on replay.
     const target = await client.query(
@@ -870,6 +880,7 @@ export async function resolveHitlGate(
       "HUMAN_USER",
       getGateActionType(currentApproval.gate_type, decision),
       {
+        ...(actorId ? { merchant_user_id: actorId } : {}),
         approval_id: approvalId,
         gate_type: currentApproval.gate_type,
         decision,

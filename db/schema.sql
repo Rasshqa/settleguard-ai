@@ -192,3 +192,52 @@ BEGIN
 END $$;
 CREATE OR REPLACE TRIGGER guard_hitl_transition BEFORE UPDATE ON hitl_approvals
 FOR EACH ROW EXECUTE FUNCTION guard_hitl_transition();
+
+-- ADR 0006. Only verified identities receive a browser session.
+CREATE TABLE IF NOT EXISTS merchant_users (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  email text NOT NULL UNIQUE CHECK (email = lower(email)),
+  verified_at timestamptz,
+  password_hash text,
+  google_sub text UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS merchant_challenges (
+  user_id uuid NOT NULL REFERENCES merchant_users ON DELETE CASCADE,
+  purpose text NOT NULL CHECK (purpose IN ('verify','reset')),
+  token_hash text NOT NULL UNIQUE,
+  expires_at timestamptz NOT NULL,
+  PRIMARY KEY (user_id, purpose)
+);
+CREATE TABLE IF NOT EXISTS merchant_stores (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name varchar(128) NOT NULL CHECK (length(trim(name)) > 0)
+);
+CREATE TABLE IF NOT EXISTS store_memberships (
+  store_id uuid NOT NULL REFERENCES merchant_stores ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES merchant_users ON DELETE CASCADE,
+  role text NOT NULL CHECK (role IN ('Owner','Accountant','Viewer')),
+  PRIMARY KEY (store_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS merchant_members_by_user ON store_memberships (user_id);
+CREATE TABLE IF NOT EXISTS merchant_sessions (
+  token_hash text PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES merchant_users ON DELETE CASCADE,
+  store_id uuid REFERENCES merchant_stores ON DELETE SET NULL,
+  expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS merchant_sessions_user ON merchant_sessions (user_id);
+CREATE INDEX IF NOT EXISTS merchant_sessions_expiry ON merchant_sessions (expires_at);
+
+-- Keep the existing batch queries and replay index. A demo hash cannot equal a store scope.
+ALTER TABLE settlement_batches ADD COLUMN IF NOT EXISTS store_id uuid REFERENCES merchant_stores(id);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='settlement_batches'::regclass
+                 AND conname='settlement_store_scope') THEN
+    ALTER TABLE settlement_batches ADD CONSTRAINT settlement_store_scope CHECK (
+      (store_id IS NULL AND (owner_hash IS NULL OR owner_hash NOT LIKE 'store:%')) OR
+      (store_id IS NOT NULL AND owner_hash IS NOT NULL AND owner_hash='store:' || store_id::text)
+    );
+  END IF;
+END $$;

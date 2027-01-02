@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { AnimatePresence, m } from "framer-motion";
 import {
   Activity,
-  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   FileSpreadsheet,
@@ -331,9 +331,7 @@ export function WorkspaceShell({
                 aria-label="Kembali ke beranda SettleGuard AI"
                 className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full pr-2 text-sm font-extrabold text-ink transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal"
               >
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-lime">
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                </span>
+                <Image src="/settleguard-logo.png" width={32} height={32} alt="" className="size-8 shrink-0 object-contain" />
                 <span className="hidden sm:inline">SettleGuard AI</span>
               </Link>
               <span className="hidden h-5 w-px bg-border-soft sm:inline-block" />

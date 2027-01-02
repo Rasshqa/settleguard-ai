@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { pastedReport, reportSource } from "@/lib/upload/report-source";
 import { CANONICAL_HEADERS, fieldLabel, suggestions, ORDER_FIELDS, RELEASE_FIELDS } from "@/lib/upload/columns";
 
 type Preview = { headers?: string[]; sample?: unknown[]; names: string[]; message?: string; error?: string };
@@ -15,8 +16,8 @@ export default function ReportFile({ busy }: { busy: boolean }) {
       onChange={e => { setOrdersReady(false); setReleaseReady(false); setPair(e.target.checked); }} /> Pesanan dan pencairan terpisah</label>
     {pair ? <>
       <p>Gunakan dua laporan dari toko aktif dengan ID pesanan dan SKU teks yang sama persis.
-        Satu SKU dan satu pencairan penuh berstatus RELEASED per pesanan. Bruto harus sama.
-        Dana bersih = bruto − admin − ongkir. Total unggahan termasuk formulir harus di bawah 4 MB.</p>
+        Satu SKU dan satu pencairan penuh berstatus RELEASED per pesanan. Jika bruto atau dana bersih berbeda,
+        Anda dapat meninjau selisih sebelum audit. Total unggahan termasuk formulir harus di bawah 4 MB.</p>
       <Source busy={busy} mode="orders" ready={setOrdersReady} />
       <Source busy={busy} mode="release" ready={setReleaseReady} />
     </> : <Source busy={busy} mode="single" ready={setOrdersReady} />}
@@ -28,6 +29,14 @@ export default function ReportFile({ busy }: { busy: boolean }) {
 function Source({ busy, mode, ready }: { busy: boolean; mode: "orders" | "release" | "single"; ready: (ok: boolean) => void }) {
   const prefix = mode === "release" ? "release_" : "";
   const fields = mode === "orders" ? ORDER_FIELDS : mode === "release" ? RELEASE_FIELDS : CANONICAL_HEADERS;
+  const [paste, setPaste] = useState(false);
+  const kind = mode === "single" ? "laporan" : mode === "orders" ? "pesanan" : "pencairan";
+  function changeFile(next?: File) {
+    ready(false);
+    setFile(next);
+    setName("");
+    setPreview({ names: [] });
+  }
   const [file, setFile] = useState<File>();
   const [name, setName] = useState("");
   const [preview, setPreview] = useState<Preview>({ names: [] });
@@ -45,6 +54,8 @@ function Source({ busy, mode, ready }: { busy: boolean; mode: "orders" | "releas
       let names: string[] = [];
       const { sheetNames, SheetError, reportTable, MAX_SPREADSHEET_BYTES } = await import("@/lib/upload/detail-sheet");
       try {
+        const source = reportSource(report, paste);
+        if (!source) throw new SheetError("Gunakan CSV, XLSX, TSV atau TXT bertab.");
         if (report.size > MAX_SPREADSHEET_BYTES) throw new SheetError("Ukuran laporan maksimal 2 MB.");
         const bytes = new Uint8Array(await report.arrayBuffer());
         if (!active) return;
@@ -53,7 +64,7 @@ function Source({ busy, mode, ready }: { busy: boolean; mode: "orders" | "releas
           if (!names.length) throw new SheetError("Tidak ada lembar transaksi.");
           if (!name) return setPreview({ names });
         }
-        const { headers, rows, headerRow } = reportTable(bytes, excel ? name : undefined, fields.length);
+        const { headers, rows, headerRow } = reportTable(bytes, excel ? name : undefined, fields.length, source.format);
         const custom = mode !== "single" || headers.length !== CANONICAL_HEADERS.length || CANONICAL_HEADERS.some(h => !headers.includes(h));
         const proposed = suggestions(headers, fields);
         const id = rows[0][headers.indexOf(proposed[1])];
@@ -69,7 +80,7 @@ function Source({ busy, mode, ready }: { busy: boolean; mode: "orders" | "releas
       if (active) setPreview({ names: [], error: "Pratinjau gagal dimuat. Pilih ulang file." });
     });
     return () => { active = false; };
-  }, [file, excel, name, fields, mode]);
+  }, [file, excel, name, fields, mode, paste]);
 
   const field = "block mt-1 w-full rounded-xl bg-white p-3 text-ink";
   return <fieldset className="space-y-3 min-w-0">
@@ -77,14 +88,15 @@ function Source({ busy, mode, ready }: { busy: boolean; mode: "orders" | "releas
       <legend className="font-bold">{mode === "orders" ? "1. Pesanan" : "2. Pencairan"}</legend>
       <p className="text-sm">Kolom wajib: {fields.map(fieldLabel).join(", ")}.</p>
     </>}
-    <label className="block">{mode === "single" ? "File laporan" : mode === "orders" ? "File pesanan" : "File pencairan"}
-      <input className={field} type="file" required name={prefix + "file"} accept=".csv,.xlsx" disabled={busy}
-        onChange={event => {
-          setFile(event.target.files?.[0]);
-          setName("");
-          setPreview({ names: [] });
-        }} />
-    </label>
+    <label className="block"><input type="checkbox" checked={paste} disabled={busy}
+      onChange={event => { setPaste(event.target.checked); changeFile(); }} /> Tempel tabel {kind}</label>
+    {paste ? <label className="block">Tabel {kind} (salin judul dan baris dari spreadsheet, pisahkan dengan tab)
+      <textarea name={prefix + "paste"} required disabled={busy} rows={5} spellCheck={false}
+        className={field} onChange={event => changeFile(event.target.value ? pastedReport(event.target.value) : undefined)} />
+    </label> : <label className="block">File {kind}
+      <input className={field} type="file" required name={prefix + "file"} accept=".csv,.xlsx,.tsv,.txt" disabled={busy}
+        onChange={event => changeFile(event.target.files?.[0])} />
+    </label>}
     {excel && <div className="space-y-2">
       <label className="block">Lembar detail transaksi
         <select className={field} required name={prefix + "sheet_name"} disabled={busy} value={name}

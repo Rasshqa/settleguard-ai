@@ -131,10 +131,21 @@ async function run() {
       ["Owner", "csv", "1", "shopee", 270000, 4800, 6001, 850],
       ["Accountant", "xlsx", "2", "tiktok_shop", 290000, 4550, 6002, 950],
       ["Accountant", "csv", "3", "shopee", 310000, 6400, 6003, 1050],
+      ["Owner", "csv", "5", "shopee", 350000, 8000, 6005, 1250],
       ["Owner", "csv", "7", "shopee", 390000, 9600, 6007, 1450],
     ]) {
       await Promise.all([page.waitForResponse(res => res.url().endsWith("/stores") && res.status() === 204), choose(role)]);
       const before = await count();
+      if (seed === "1") {
+        await page.getByText("Bandingkan pencairan marketplace dan kredit bank").click();
+        await page.getByLabel("Payout marketplace").setInputFiles(await download("Unduh contoh payout"));
+        await page.getByLabel("Mutasi bank").setInputFiles(await download("Unduh contoh bank"));
+        await page.getByRole("button", { name: "Bandingkan payout" }).click();
+        await page.getByText("Nominal sesuai · Selisih Rp0").waitFor();
+        await page.getByText("Perlu verifikasi · Selisih −Rp1").waitFor();
+        assert.equal(await count(), before);
+        console.log("Payout preview 0/-1, no batch");
+      }
       const format = ext.toUpperCase();
       const template = await download("Unduh templat " + format);
       const rows = file => XLSX.utils.sheet_to_json(XLSX.read(file.buffer, { type: "buffer" }).Sheets[
@@ -179,21 +190,34 @@ async function run() {
           return { name: "release.xlsx", mimeType: file.mimeType, buffer: XLSX.write(book, { type: "buffer", bookType: "xlsx" }) };
         };
         await page.getByLabel(/Pesanan dan pencairan terpisah/).check();
-        await page.getByLabel("File pesanan").setInputFiles({ ...file, buffer: Buffer.from(orders.map(r => r.join(",")).join("\n")) });
+        await page.getByLabel("Tempel tabel pesanan").check();
+        await page.getByRole("textbox", { name: /Tabel pesanan/ }).fill(orders.map(r => r.join("\t")).join("\n"));
         await page.getByLabel(/Saya sudah memeriksa/).check();
         for (const delta of [1, 0]) {
           await page.getByLabel("File pencairan").setInputFiles(release(delta));
           await page.getByLabel("Lembar detail transaksi").selectOption("Detail");
+          assert.equal(await page.getByRole("region", { name: "Pratinjau rekonsiliasi" }).count(), 0);
           const panel = page.getByRole("group", { name: "2. Pencairan" });
           await panel.getByLabel("Penjualan bruto").selectOption("Bruto Final");
           await panel.getByLabel(/Saya sudah memeriksa/).check();
           if (delta) {
             await page.getByRole("button", { name: "Unggah dan periksa" }).click();
-            await page.getByText(/selisih Rp1\./).waitFor();
+            const preview = page.getByRole("region", { name: "Pratinjau rekonsiliasi" });
+            await preview.getByText("Selisih bersih +Rp1").waitFor();
+            await preview.getByText(/Pesanan tempel baris 4 .*Pencairan Detail baris 3/).waitFor();
+            await preview.getByText(/Acuan bersih Rp100.000 .*Dana bersih dilaporkan Rp100.001/).waitFor();
+            assert.equal(await page.getByLabel("File pencairan").evaluate(el => el.files.length), 1);
             assert.equal(await count(), before);
           }
         }
-      } else await page.getByLabel("File laporan").setInputFiles(file);
+      } else {
+        if (seed === "5" || seed === "7") {
+          file.name = seed === "5" ? "order.tsv" : "order.txt";
+          file.mimeType = seed === "5" ? "text/tab-separated-values" : "text/plain";
+          file.buffer = Buffer.from("\uFEFF" + file.buffer.toString().replace(/^\uFEFF/, "").replaceAll(",", "\t"));
+        }
+        await page.getByLabel("File laporan").setInputFiles(file);
+      }
       if (ext === "xlsx") {
         const sheet = page.getByRole("combobox", { name: "Lembar detail transaksi" });
         const submit = page.getByRole("button", { name: "Unggah dan periksa" });
@@ -216,6 +240,12 @@ async function run() {
         await page.getByLabel(/Saya sudah memeriksa/).check();
         assert.equal(await count(), before);
       }
+      if (seed === "1") {
+        const buffer = await require("sharp")({ create: { width: 32, height: 24, channels: 3, background: "red" } }).png().toBuffer();
+        await page.getByLabel("Foto bukti").setInputFiles({ name: "synthetic.png", mimeType: "image/png", buffer });
+        await page.getByAltText("Pratinjau foto bukti").waitFor();
+        await page.getByLabel("ID pesanan pada foto").fill("CONTOH-1-2");
+      }
       if (process.env.QA_OUT) await page.screenshot({ path: process.env.QA_OUT + "/merchant-" + ext + ".png" });
       const uploaded = page.waitForResponse(res => res.url().endsWith("/audits/upload"));
       await page.getByRole("button", { name: "Unggah dan periksa" }).click();
@@ -235,9 +265,17 @@ async function run() {
       }
       if (seed === "3") {
         const { rows } = await db.query("SELECT store_context->'_ingest'->'provenance' AS src FROM settlement_batches WHERE thread_id=$1", [thread_id]);
+        assert.equal(rows[0].src.orders.input, "paste");
+        assert.equal(rows[0].src.orders.format, "tsv");
+        assert.equal(rows[0].src.releases.input, "file");
         assert.equal(rows[0].src.releases.columns.gross_amount_idr, "Bruto Final");
         assert.equal(rows[0].src.releases.sheet, "Detail");
         assert.deepEqual(rows[0].src.links.map(x => x.release), [5, 4, 3]);
+      }
+      if (seed === "1") {
+        await page.getByText(/Bukti unggahan toko/).click();
+        await page.getByAltText("Bukti ongkir atau retur dari toko").waitFor();
+        assert.doesNotMatch(JSON.stringify(state), /data:image/);
       }
       assert.equal(state.batch.status, "WAITING_HITL");
       assert.equal(state.batch.store_name, role + run);
@@ -271,6 +309,14 @@ async function run() {
       } else {
         await review(page, base, state, seed);
       }
+      await page.goto(base + "/workspace");
+      await page.getByRole("link", { name: "Riwayat audit toko" }).click();
+      await page.getByRole("link", { name: "Selesai" }).click();
+      await page.getByRole("link", { name: "Buka detail audit" }).first().click();
+      await page.getByText(/Versi aturan tersimpan .*sg-idr-v1/).waitFor();
+      await page.getByText("2 temuan · Potensi selisih Rp" + (admin + cod).toLocaleString("id-ID")).waitFor();
+      assert.equal(await page.getByRole("button").count(), 0);
+      console.log(role, ext, state.batch.status, "history", admin + cod);
       await page.goto(base + "/workspace");
     }
     const previous = await picker.inputValue();

@@ -71,6 +71,16 @@ async function run() {
     ]) {
       await Promise.all([page.waitForResponse(res => res.url().endsWith("/stores") && res.status() === 204), choose(role)]);
       const before = await count();
+      if (seed === "1") {
+        await page.getByText("Bandingkan pencairan marketplace dan kredit bank").click();
+        await page.getByLabel("Payout marketplace").setInputFiles(await download("Unduh contoh payout"));
+        await page.getByLabel("Mutasi bank").setInputFiles(await download("Unduh contoh bank"));
+        await page.getByRole("button", { name: "Bandingkan payout" }).click();
+        await page.getByText("Nominal sesuai · Selisih Rp0").waitFor();
+        await page.getByText("Perlu verifikasi · Selisih −Rp1").waitFor();
+        assert.equal(await count(), before);
+        console.log("Payout preview 0/-1, no batch");
+      }
       const format = ext.toUpperCase();
       const template = await download("Unduh templat " + format);
       const rows = file => XLSX.utils.sheet_to_json(XLSX.read(file.buffer, { type: "buffer" }).Sheets[

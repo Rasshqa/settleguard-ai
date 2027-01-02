@@ -3,6 +3,7 @@
 import { pastedReport, reportSource } from "@/lib/upload/report-source";
 import type { Reconciliation } from "@/lib/upload/paired";
 import ReconciliationPreview from "./ReconciliationPreview";
+import PayoutCheck from "./PayoutCheck";
 import ReportFile from "./ReportFile";
 
 import { useEffect, useState } from "react";
@@ -160,6 +161,7 @@ export default function MerchantReport({ children }: { children: React.ReactNode
           </label>
           {store?.role === "Viewer" ? <p>Viewer hanya dapat melihat laporan. Hubungi Owner atau Accountant untuk mengunggah.</p> :
             store && <div key={selected} className="space-y-5">
+            <PayoutCheck store={selected} />
             <ReportDownloads />
             <form onChange={() => setPreview(undefined)} onSubmit={event => {
               event.preventDefault();

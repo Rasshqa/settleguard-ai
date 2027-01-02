@@ -403,6 +403,23 @@ it("binds a real report to the active store and checks membership before parsing
   expect((await grant("Viewer")).status).toBe(204);
   expect((await stores(req(member, { action: "select", store_id: shop }))).status).toBe(204);
   expect((await send(member, "bad")).status).toBe(403);
+  const { POST: previewBank } = await import("@/app/api/v1/payout-preview/route");
+  const bank = (cookie: string, store = shop, from = origin, size = 0) => {
+    const body = new FormData();
+    const head = "reference\tdate\tamount_idr\ttype\ttransfer\n";
+    body.set("payout", new File([head+"PAY-X\t2026-01-01\t10\tRELEASED\tSINGLE"], "x.tsv"));
+    body.set("bank", new File([size ? "a".repeat(size) : head+"PAY-X\t2026-01-01\t9\tCREDIT\tSINGLE"], "y.txt"));
+    return previewBank(new Request(origin, { method: "POST", body,
+      headers: { cookie, origin: from, "x-store-id": store, "x-real-ip": randomUUID() } }));
+  };
+  for (const cookie of ["", member]) expect((await bank(cookie)).status).toBe(403);
+  expect((await bank(actor, other)).status).toBe(403);
+  expect((await bank(actor, shop, "https://other.example.test")).status).toBe(403);
+  expect((await bank(actor, shop, origin, 2**21+1)).status).toBe(413);
+  expect((await bank(actor, shop, origin, 2**22)).status).toBe(413);
+  const compared = await bank(actor);
+  expect(compared.headers.get("cache-control")).toContain("no-store");
+  expect((await compared.json()).pairs[0].delta).toBe(-1);
   const tabs = (cookie: string, store = shop, source = origin, text = sample.replaceAll(",", "\t")) => {
     const body = new FormData();
     body.set("file", new File([text], "tempel.tsv", { type: "text/tab-separated-values" }));
@@ -474,6 +491,7 @@ it("binds a real report to the active store and checks membership before parsing
   expect((await excel(actor, ["Detail"])).status).toBe(201);
   expect((await send(actor)).status).toBe(201);
   expect((await grant("Accountant")).status).toBe(204);
+  expect((await bank(member)).status).toBe(200);
   const response = await send(member);
   expect(response.status).toBe(201);
   const { thread_id } = await response.json();

@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { ownerHash, sessionCookie } from "@/lib/session";
+import { cookieScope } from "@/lib/session";
 import { reviewFields } from "@/lib/hitl/proposal";
 import { notFound } from "next/navigation";
 import {
@@ -44,7 +44,7 @@ export default async function WorkspaceBatchPage(context: {
      FROM settlement_batches
      WHERE thread_id = $1 AND owner_hash = $2
      LIMIT 1`,
-    [threadId, ownerHash((await cookies()).get(sessionCookie)?.value)]
+    [threadId, await cookieScope(await cookies())]
   );
 
   if (batchRes.rowCount === 0) {

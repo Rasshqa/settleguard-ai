@@ -44,6 +44,10 @@ Codex Cloud membantu login akun terverifikasi, pemilihan toko, pemeriksaan akses
 
 Pembaruan #45 mengganti asumsi omzet Rp0 dengan input wajib omzet, marketplace dan target margin serta HPP per pesanan. Codex menambahkan unduhan templat dan contoh sintetis CSV/XLSX. Chromium lokal mengunduh dan mengunggah contoh 1, 2 dan 7 melalui formulir merchant. Angka pembanding manual di tests/e2e/README.md cocok hingga WAITING_HITL. Sebanyak 142 tes lulus. Review manusia masih diperlukan.
 
-### #16 · Pemilihan lembar detail di atas #45
+### #16 · Toko pertama dan profil simulasi
+
+Codex Cloud menghubungkan formulir toko pertama ke API toko yang sudah ada dan membatasi profil langkah pajak unggahan merchant ke contoh fiktif. Chromium HTTPS lokal memeriksa akun baru tanpa toko sampai keputusan selesai, PDF simulasi dan verifikasi audit. Review manusia diperlukan sebelum integrasi. Tidak menggunakan identitas nyata.
+
+### #16 · Akses awal merchant dari #45
 
 Codex Cloud membantu pratinjau lokal, validasi ulang lembar transaksi, contoh Excel sintetis dan tes. Chromium HTTPS lokal memeriksa penolakan Summary dan hasil Detail tiga pesanan dengan ID teks panjang. Build, typecheck dan 146 tes lulus. Masih perlu review manusia. Tidak ada klaim dukungan ekspor asli atau perubahan lingkup #14.

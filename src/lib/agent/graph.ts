@@ -3,7 +3,7 @@ import { Command, END, interrupt, START, StateGraph } from "@langchain/langgraph
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
 import { getPool } from "@/lib/db/pool";
 import {
-  CANONICAL_HEADERS,
+  CANONICAL_HEADER_HASH, CANONICAL_HEADERS,
   SYNTHETIC_EVIDENCE_META,
 } from "@/lib/demo/bundles";
 import {
@@ -65,6 +65,7 @@ interface RawIngestShape {
 }
 
 interface LoadedBatchRecord {
+  jury: boolean;
   id: string;
   thread_id: string;
   preset_type: string;
@@ -80,7 +81,7 @@ async function loadBatchById(batchId: string): Promise<LoadedBatchRecord> {
   const pool = getPool();
   const res = await pool.query(
     `SELECT id, thread_id, preset_type, store_name, marketplace, file_name,
-            store_context, status
+            store_context, status, owner_hash
      FROM settlement_batches
      WHERE id = $1
      LIMIT 1`,
@@ -102,6 +103,7 @@ async function loadBatchById(batchId: string): Promise<LoadedBatchRecord> {
       : null;
 
   return {
+    jury: String(row.owner_hash).startsWith("jury:"),
     id: String(row.id),
     thread_id: String(row.thread_id),
     preset_type: String(row.preset_type),
@@ -132,7 +134,10 @@ async function ingestAndNormalizeNode(
       ? batch.rawIngest.headers
       : [...CANONICAL_HEADERS];
 
-  const lookup = await lookupOrInferSchema(headers, batch.marketplace);
+  const lookup = batch.jury ? {
+    mapping: Object.fromEntries(CANONICAL_HEADERS.map(field => [field, field])),
+    headerHash: CANONICAL_HEADER_HASH, source: "system_seed" as const, cacheHit: false, fallbackUsed: false,
+  } : await lookupOrInferSchema(headers, batch.marketplace);
   const pool = getPool();
 
   const countRes = await pool.query(
@@ -465,6 +470,7 @@ async function draftActionPlansNode(
 ): Promise<Partial<SettleGuardStateType>> {
   const batch = await loadBatchById(state.batch_id);
 
+  if (batch.jury) return { draft_source: "unavailable", draft_failed: true, verification_errors: ["Simulasi deterministik"] };
   const draftRes = await draftActionPlansWithGemini({
     batch: toBatchDraftMeta(batch),
     storeContext: batch.storeContext,

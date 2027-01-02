@@ -42,6 +42,30 @@ function ReportDownloads() {
   );
 }
 
+function ManualPhoto() {
+  const [preview, setPreview] = useState("");
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  return <fieldset className="space-y-2">
+    <legend>Bukti ongkir atau retur (opsional)</legend>
+    <p>Satu JPEG atau PNG hingga 1 MB dan 16 megapiksel. Tutupi data pribadi sebelum memilih foto.
+      Anggota toko dapat melihatnya untuk tinjauan manual. Foto tidak dibaca otomatis atau mengubah hasil audit.</p>
+    <label className="block">Foto bukti<input className={field + " text-ink"} type="file"
+      name={preview ? "photo" : undefined} accept="image/png,image/jpeg" onChange={event => {
+        const input = event.currentTarget;
+        const file = input.files?.[0];
+        const invalid = file && (!["image/png", "image/jpeg"].includes(file.type) || file.size > 1024 * 1024);
+        input.setCustomValidity(invalid ? "Pilih JPEG atau PNG maksimal 1 MB." : "");
+        if (invalid) input.reportValidity();
+        setPreview(file && !invalid ? URL.createObjectURL(file) : "");
+      }} /></label>
+    {preview && <>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="max-h-48" alt="Pratinjau foto bukti" src={preview} />
+      <label className="block">ID pesanan pada foto<input className={field + " text-ink"} name="photo_order" required /></label>
+    </>}
+  </fieldset>;
+}
+
 export default function MerchantReport({ children }: { children: React.ReactNode }) {
   const [stores, setStores] = useState<Store[] | null>(null);
   const [selected, setSelected] = useState("");
@@ -143,6 +167,7 @@ export default function MerchantReport({ children }: { children: React.ReactNode
               {stores.map(item => <option key={item.id} value={item.id}>{item.name} · {item.role}</option>)}
             </select>
           </label>
+          {store && <a className="block font-bold text-lime underline" href={"/workspace/history?store=" + store.id}>Riwayat audit toko</a>}
           {store?.role === "Viewer" ? <p>Viewer hanya dapat melihat laporan. Hubungi Owner atau Accountant untuk mengunggah.</p> :
             store && <div key={selected} className="space-y-5">
             <ReportDownloads />
@@ -169,6 +194,7 @@ export default function MerchantReport({ children }: { children: React.ReactNode
                 <input name="margin_percent" type="number" min="1" max="95" required className={field + " text-ink"} />
               </label>
               <p className="text-sm">Hasil pajak dan margin adalah simulasi berdasarkan data yang Anda isi. Profil pajak belum diverifikasi. Jangan masukkan identitas pribadi.</p>
+              <ManualPhoto />
               <label className="block">File laporan<input className={field + " text-ink"} type="file" required name="file" accept=".csv,.xlsx" disabled={busy} /></label>
               <button className={button} disabled={busy}>{busy ? "Mengunggah…" : "Unggah dan periksa"}</button>
             </form></div>}

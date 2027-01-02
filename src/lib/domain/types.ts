@@ -117,6 +117,7 @@ export const RawIngestPayloadSchema = z.object({
   headers: z.array(z.string()),
   raw_rows: z.array(z.record(z.string(), z.unknown())),
   evidence_images: z.array(EvidenceImageRefSchema).default([]),
+  manual_photo: z.object({ order_id: z.string(), url: z.string() }).optional(),
   canonical_ready: z.boolean().default(false),
 });
 export type RawIngestPayload = z.infer<typeof RawIngestPayloadSchema>;

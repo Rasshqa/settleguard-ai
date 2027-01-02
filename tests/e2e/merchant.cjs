@@ -152,6 +152,12 @@ async function run() {
       await page.getByLabel("Omzet sebelum laporan (Rp)").fill("499900000");
       await page.getByLabel("Target margin (%)").fill("15");
       await page.getByLabel("File laporan").setInputFiles(file);
+      if (seed === "1") {
+        const buffer = await require("sharp")({ create: { width: 32, height: 24, channels: 3, background: "red" } }).png().toBuffer();
+        await page.getByLabel("Foto bukti").setInputFiles({ name: "synthetic.png", mimeType: "image/png", buffer });
+        await page.getByAltText("Pratinjau foto bukti").waitFor();
+        await page.getByLabel("ID pesanan pada foto").fill("CONTOH-1-2");
+      }
       if (process.env.QA_OUT) await page.screenshot({ path: process.env.QA_OUT + "/merchant-" + ext + ".png" });
       const uploaded = page.waitForResponse(res => res.url().endsWith("/audits/upload"));
       await page.getByRole("button", { name: "Unggah dan periksa" }).click();
@@ -162,6 +168,11 @@ async function run() {
       const thread_id = new URL(page.url()).pathname.split("/").at(-1);
       await page.getByText("0 dari 3 langkah selesai").waitFor();
       const state = await (await page.request.get(base + "/api/v1/audits/" + thread_id + "/state")).json();
+      if (seed === "1") {
+        await page.getByText(/Bukti unggahan toko/).click();
+        await page.getByAltText("Bukti ongkir atau retur dari toko").waitFor();
+        assert.doesNotMatch(JSON.stringify(state), /data:image/);
+      }
       assert.equal(state.batch.status, "WAITING_HITL");
       assert.equal(state.batch.store_name, role + run);
       const summary = state.deterministic_summary;
@@ -195,6 +206,16 @@ async function run() {
       }
       await page.goto(base + "/workspace");
     }
+    const previous = await picker.inputValue();
+    const oldLink = await page.getByRole("link", { name: "Riwayat audit toko" }).getAttribute("href");
+    await Promise.all([page.waitForResponse(res => res.url().endsWith("/stores") && res.status() === 204), choose("Viewer")]);
+    await page.getByText(/Viewer hanya/).waitFor();
+    assert.notEqual(await picker.inputValue(), previous);
+    await page.getByRole("link", { name: "Riwayat audit toko" }).click();
+    await page.getByText(/Belum ada audit/).waitFor();
+    const stale = await page.request.get(base + oldLink);
+    assert(!(await stale.text()).includes("Buka detail audit"));
+    await page.goto(base + "/workspace");
     await page.getByRole("button", { name: "Keluar" }).click();
     await page.getByLabel("Kata sandi").waitFor();
     assert.equal((await page.request.get(base + "/api/v1/stores")).status(), 401);

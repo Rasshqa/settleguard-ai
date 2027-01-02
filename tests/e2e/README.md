@@ -49,8 +49,13 @@ Ekspektasi di bawah dihitung manual dari tiga pesanan tiap file. Pesanan pertama
 | 2 | 290000 | 4550 | 6002 | 10552 | 950 |
 | 7 | 390000 | 9600 | 6007 | 15607 | 1450 |
 
-### Keputusan merchant sampai selesai
+### Bukti merchant opsional
 
-Dengan konfigurasi HTTPS lokal di atas, jalankan `node --import tsx tests/e2e/merchant.cjs` memakai NODE_PATH dan CHROMIUM_PATH seperti contoh. Harness memakai dua akun sintetis di sesi browser terpisah. Pada contoh 1, Owner mengubah narasi klaim, melewati simulasi pajak dan menyetujui daftar harga. Viewer hanya membaca. Pada contoh 2, Accountant mengunggah XLSX dan Owner toko yang sama membuka URL laporan serta menyelesaikan tinjauan. Contoh 7 mengulang lewat CSV. Contoh 1 memuat ulang tiap langkah, sementara contoh 2 dan 7 menutup panel tanpa memuat ulang secara manual.
-
-Setiap laporan harus mencapai COMPLETED dengan angka yang sama seperti sebelum tinjauan. Periksa hash dan versi draf dalam permintaan, ketersediaan PDF klaim serta CSV harga, penolakan unduh PDF pajak yang dilewati, dan tombol Cek Keaslian Riwayat. Profil pajak sengaja tidak diisi. Tidak ada pengiriman klaim, pelaporan pajak atau perubahan harga di marketplace.
+`merchant.cjs` memasangkan PNG sintetis ke CONTOH-1-2, membuka lampiran dari
+workspace, dan membandingkan hasil dengan perhitungan contoh yang sama.
+Satu foto JPEG/PNG (maksimal 1 MiB, 16 MP) per laporan, batas multipart tetap
+di bawah 4 MiB. Anggota toko yang dapat membuka laporan dapat melihat foto.
+Tutupi data pribadi pada gambar sebelum memilihnya. Server menyimpan salinan
+JPEG hingga 1200 piksel pada sisi terpanjang tanpa metadata asal bersama
+laporan. Lampiran ini untuk pemeriksaan manual, tidak masuk antrean OCR dan
+tidak membuktikan kebenaran transaksi.

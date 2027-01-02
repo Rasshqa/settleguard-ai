@@ -61,6 +61,7 @@ export interface WorkspaceBatchMeta {
 
 export interface WorkspaceRawIngestMeta {
   headers?: string[];
+  manualPhoto?: { order_id: string; url: string };
   raw_rows_count: number;
   evidence_images_count: number;
   canonical_ready: boolean;
@@ -133,6 +134,7 @@ export function WorkspaceShell({
   deterministicSummary,
   hitlApprovals,
   skuPriceUpdates,
+  rawIngest,
 }: WorkspaceShellProps) {
   const canDecide = merchantRole === null || merchantRole === "Owner";
   // A refreshed report can contain a pending approval before the drawer is interactive.
@@ -463,13 +465,13 @@ export function WorkspaceShell({
             </div>
           </section>
 
-          {merchantRole && (
-            <section aria-label="Sumber laporan" className="space-y-1 break-words rounded-2xl bg-white p-5 text-sm text-ink">
-              <h2 className="font-bold">{batch.file_name} · {batch.total_orders} pesanan · {merchantRole}</h2>
-              <p>Omzet sebelum laporan {formatRupiah(storeContext.ytd_prior_revenue_idr)} · Target margin {storeContext.target_margin_bps / 100}%</p>
-              <p>Periksa sumber selisih di Temuan Selisih dan catatan keputusan di Riwayat &amp; Bukti.</p>
-              {!canDecide && <p className="font-semibold">Hanya Owner yang dapat mengambil keputusan. Untuk meminta tinjauan, bagikan tautan halaman ini kepada Owner yang sudah memilih toko yang sama.</p>}
-            </section>
+          {rawIngest?.manualPhoto && (
+            <details className="rounded-2xl bg-white p-5 text-sm">
+              <summary className="cursor-pointer break-all font-bold">Bukti unggahan toko · Pesanan {rawIngest.manualPhoto.order_id}</summary>
+              <p className="my-3">Untuk tinjauan manual. Foto belum diverifikasi dan tidak memengaruhi angka audit.</p>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="max-h-96 max-w-full" src={rawIngest.manualPhoto.url} alt="Bukti ongkir atau retur dari toko" />
+            </details>
           )}
 
           <section

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getPool } from "@/lib/db/pool";
 import { merchantCookie, merchantCookieOptions, merchantIdentity, sessionHash } from "@/lib/session";
 import { AccessError, emailSchema, endpoint, origin, readJson, throttle } from "@/lib/merchant/http";
+import { providers } from "@/lib/merchant/providers";
 import { challenge, login, setPassword } from "@/lib/merchant/identity";
 
 const password = z.string().min(15).max(128);
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
       response.cookies.set(merchantCookie, "", { ...merchantCookieOptions, maxAge: 0 });
       return response;
     }
+    if (!providers().email) throw new AccessError(503);
     await throttle(request);
     switch (data.action) {
       case "register": return challenge(data.email, "verify");

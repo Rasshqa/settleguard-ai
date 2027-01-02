@@ -1,5 +1,5 @@
 import { boundedBody } from "@/lib/upload/body";
-import { requestOwner } from "@/lib/session";
+import { requestOwner, sessionHash, browserCookies, merchantCookie } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -66,9 +66,14 @@ export async function POST(
   }
 
   try {
+    const merchant = browserCookies(request).has(merchantCookie);
+    if (merchant && (!process.env.MERCHANT_ORIGIN || request.headers.get("origin") !== process.env.MERCHANT_ORIGIN)) {
+      return NextResponse.json({ error: "Asal permintaan tidak valid." }, { status: 403 });
+    }
     const result = await resolveHitlGate({
       approvalId,
-      owner: requestOwner(request),
+      owner: merchant ? null : requestOwner(request),
+      merchantSession: merchant ? sessionHash(request) : undefined,
       revisionHash: parsed.data.revision_hash,
       proposalHash: parsed.data.proposal_hash,
       proposalVersion: parsed.data.proposal_version,

@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { AnimatePresence, m } from "framer-motion";
 import {
   Activity,
-  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   FileSpreadsheet,
@@ -306,6 +306,22 @@ export function WorkspaceShell({
     }
   };
 
+  // Only the persisted batch status can distinguish a failed audit from a lost connection.
+  if (batch.status === "FAILED") {
+    return (
+      <main className="min-h-screen bg-cream px-4 py-12 text-ink">
+        <section role="alert" className="mx-auto max-w-xl space-y-4 rounded-3xl bg-white p-6">
+          <h1 className="text-2xl font-bold text-danger">Pemeriksaan gagal</h1>
+          <p>Proses berhenti sebelum hasil siap. Pemeriksaan ini tidak dapat dilanjutkan.</p>
+          <p>Mulai pemeriksaan baru lalu unggah ulang laporan atau pilih kembali demo.</p>
+          <Link href="/workspace" className="inline-flex min-h-[44px] items-center rounded-full bg-lime px-5 font-bold text-ink">
+            Cek Baru
+          </Link>
+        </section>
+      </main>
+    );
+  }
+
   const processing = effectiveBatchStatus === "PROCESSING";
   const resultsReady = Boolean(deterministicSummary) && !processing;
   const progressPct =
@@ -331,9 +347,7 @@ export function WorkspaceShell({
                 aria-label="Kembali ke beranda SettleGuard AI"
                 className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full pr-2 text-sm font-extrabold text-ink transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal"
               >
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-lime">
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                </span>
+                <Image src="/settleguard-logo.png" width={32} height={32} alt="" className="size-8 shrink-0 object-contain" />
                 <span className="hidden sm:inline">SettleGuard AI</span>
               </Link>
               <span className="hidden h-5 w-px bg-border-soft sm:inline-block" />

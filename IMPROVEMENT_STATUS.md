@@ -40,4 +40,4 @@ Snapshot Phase 0. Bukti lokal mencakup pekerjaan yang belum digabung. DONE lokal
 
 ## Pemeriksaan pra-freeze #13
 
-Bukti terbaru berada di [keputusan pra-freeze](docs/team/FREEZE.md). Implementasi #5 dan #9 sudah diajukan sebagai PR bertumpuk. Status BLOCKED pada peta awal tetap berlaku untuk integrasi yang menunggu dependency. Temuan dependensi yang tersisa pada #26 ditangani dalam kandidat #13. Tidak ada perubahan ke main atau persetujuan rilis.
+[Uji ulang setelah #39](docs/team/FREEZE.md#uji-ulang-setelah-39) mencakup tiga alur dari tombol demo sampai verifikasi rantai audit melalui [runner Chromium](tests/e2e/README.md). Keputusan rilis BLOCKED sampai #7 dan #12 diterima, integrasi akhir diuji ulang dan Rashqa memberi persetujuan.

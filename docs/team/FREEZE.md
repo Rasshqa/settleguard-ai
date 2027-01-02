@@ -2,7 +2,17 @@
 
 **Tahan rilis publik dan migrasi produksi.** Kandidat dipakai untuk demo sintetis lokal dan review. Rashqa belum memberi persetujuan rilis. Tidak ada PR yang otomatis digabung.
 
-## Revisi yang diperiksa
+## Uji ulang setelah #39
+
+Pada 1 Januari 2027, [#7](https://github.com/Rasshqa/settleguard-ai/issues/7) dan [#12](https://github.com/Rasshqa/settleguard-ai/issues/12) masih terbuka. Ulangi verifikasi pada revisi akhir setelah kedua dependensi diterima dan minta keputusan Rashqa.
+
+[Runner lokal](../../tests/e2e/README.md) sebelumnya membuat batch lewat klien API. Saat Playwright menyimulasikan HTTP 429 untuk unggahan dari halaman, ketiga skenario lama tetap lulus. Dengan intersepsi yang sama, runner baru gagal pada tombol pertama karena mengharapkan HTTP 201. Simulasi hanya dipakai untuk kontrol negatif.
+
+Tanpa intersepsi, Chromium menyelesaikan 3/3 batch sintetis pada build produksi lokal dari main setelah #39. Kedua tombol di `/workspace` membuka preset yang sesuai pada lebar 1280 px. Tombol utama di `/` pada lebar 390 px membuka laporan standar. Setelah muat ulang, perubahan klaim, penolakan pajak dan persetujuan harga tersimpan. Ketiga rantai audit valid. Lima PDF dan tiga CSV berisi data dengan tipe yang sesuai. Unduhan pajak yang ditolak mengembalikan HTTP 409.
+
+Node 26, PostgreSQL 18 lokal, Playwright 1.66.1 dan Chromium headless. Instalasi bersih dari cache, migrasi, typecheck, lint, 125/125 tes dan build lulus. Kedua perintah `npm audit` (penuh dan `--omit=dev`) melaporkan nol temuan dengan [batas cakupan SheetJS](../../vendor/README.md). Pengujian memakai fallback lokal dan emulasi viewport. Perangkat fisik, provider langsung dan review manusia masih menunggu.
+
+## Revisi pra-freeze yang diperiksa sebelum integrasi
 
 | Perubahan | Bukti |
 |---|---|

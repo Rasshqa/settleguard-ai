@@ -1,11 +1,18 @@
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db/pool";
 import { checkAndConsumeRateLimit } from "@/lib/rate-limit";
-import { sessionCookie, uploadSession } from "@/lib/session";
+import { uploadSession, sessionCookie, browserCookies, merchantCookie, sessionHash, storeActor } from "@/lib/session";
 
 // Establish the actor before sending the first upload with an Idempotency-Key.
 export async function POST(request: Request) {
   const response = new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+  if (browserCookies(request).has(merchantCookie)) {
+    if (!process.env.MERCHANT_ORIGIN || request.headers.get("origin") !== process.env.MERCHANT_ORIGIN ||
+        !await storeActor(sessionHash(request), "prepare")) {
+      return NextResponse.json({ error: "Akses toko ditolak." }, { status: 403 });
+    }
+    return response;
+  }
   const session = await uploadSession(request);
   if (!session.token) return response;
 

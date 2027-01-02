@@ -227,6 +227,12 @@ export function LiveAgentConsole({
     );
     eventSourceRef.current = es;
 
+    const refreshStatus = () => {
+      if (refreshedRef.current) return;
+      refreshedRef.current = true;
+      router.refresh();
+    };
+
     let waiting = false;
     let retries = 0;
     const handleEvent = (raw: MessageEvent) => {
@@ -247,10 +253,7 @@ export function LiveAgentConsole({
             setPausedGateLabel("Langkah 1");
           }
           setConnectionState("paused");
-          if (!refreshedRef.current) {
-            refreshedRef.current = true;
-            router.refresh();
-          }
+          refreshStatus();
         } else if (parsed.type === "done") {
           hasCompletedLiveStreamRef.current = true;
           const nextStatus = parsed.payload?.status;
@@ -258,14 +261,12 @@ export function LiveAgentConsole({
             nextStatus === "COMPLETED" ? "completed" : "paused"
           );
           closeStream();
-          if (!refreshedRef.current) {
-            refreshedRef.current = true;
-            router.refresh();
-          }
+          refreshStatus();
         } else if (parsed.type === "error") {
           setErrorMsg(parsed.message);
           setConnectionState("error");
           closeStream();
+          refreshStatus();
         }
       } catch {
         // Ignore malformed frame safely.
@@ -280,8 +281,9 @@ export function LiveAgentConsole({
       if (eventSourceRef.current === es) {
         // A waiting stream deliberately ends. Let EventSource reconnect with backoff.
         if (waiting && es.readyState === EventSource.CONNECTING && retries++ < 5) return;
-        if (waiting) setErrorMsg("Pengecekan belum selesai. Sambungkan kembali untuk melihat hasil.");
+        setErrorMsg("Koneksi terputus. Status terakhir mungkin berubah.");
         closeStream();
+        refreshStatus();
         setConnectionState((prev) =>
           prev === "paused" || prev === "completed" || prev === "restored"
             ? prev
@@ -395,7 +397,7 @@ export function LiveAgentConsole({
           <button
             type="button"
             onClick={startStream}
-            disabled={connectionState === "streaming"}
+            disabled={initialStatus !== "PROCESSING" || connectionState === "streaming"}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-lime px-4 text-xs font-bold text-ink transition-colors hover:bg-lime-hover disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime"
           >
             <Activity className="h-3.5 w-3.5" aria-hidden="true" />
@@ -418,8 +420,9 @@ export function LiveAgentConsole({
             <div className="space-y-0.5">
               <p className="font-semibold">{errorMsg}</p>
               <p className="opacity-90">
-                Cara memperbaiki: tekan tombol Jalankan Ulang atau Muat Ulang di
-                atas.
+                {initialStatus === "PROCESSING"
+                  ? "Pilih Sambungkan kembali untuk memeriksa proses."
+                  : "Pilih Muat Ulang untuk membaca catatan proses."}
               </p>
             </div>
           </div>

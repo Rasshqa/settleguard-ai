@@ -60,6 +60,7 @@ export default async function WorkspaceBatchPage(context: {
       ? (batchRow.store_context._ingest as {
           headers?: string[];
           raw_rows?: unknown[];
+          manual_photo?: { order_id: string; url: string };
           evidence_images?: Array<{ file_name: string; url: string }>;
           canonical_ready?: boolean;
         })
@@ -70,6 +71,7 @@ export default async function WorkspaceBatchPage(context: {
         headers: Array.isArray(rawIngestSource.headers)
           ? rawIngestSource.headers
           : undefined,
+        manualPhoto: rawIngestSource.manual_photo,
         raw_rows_count: Array.isArray(rawIngestSource.raw_rows)
           ? rawIngestSource.raw_rows.length
           : 0,

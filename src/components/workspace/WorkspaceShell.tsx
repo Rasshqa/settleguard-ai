@@ -50,6 +50,7 @@ export interface WorkspaceBatchMeta {
   store_name: string;
   marketplace: string;
   file_name: string;
+  merchantReport: boolean;
   total_orders: number;
   gross_revenue_idr: number;
   detected_leakage_idr: number;
@@ -553,6 +554,7 @@ export function WorkspaceShell({
             approvals={optimisticApprovals}
             storeContext={storeContext}
             batchStatus={effectiveBatchStatus}
+            merchantReport={batch.merchantReport}
             findings={findings}
             skuPriceUpdates={skuPriceUpdates}
             selectedGate={selectedGate}

@@ -40,7 +40,7 @@ export default async function WorkspaceBatchPage(context: {
   const { scope, role } = await workspaceAccess(await cookies());
   if (!scope) notFound();
   const batchRes = await pool.query(
-    `SELECT id, thread_id, preset_type, store_name, marketplace, file_name,
+    `SELECT id, thread_id, preset_type, store_id, store_name, marketplace, file_name,
             store_context, total_orders, gross_revenue_idr, detected_leakage_idr,
             status, created_at
      FROM settlement_batches
@@ -282,6 +282,7 @@ export default async function WorkspaceBatchPage(context: {
     store_name: String(batchRow.store_name),
     marketplace: String(batchRow.marketplace),
     file_name: String(batchRow.file_name),
+    merchantReport: Boolean(batchRow.store_id) && batchRow.preset_type === "custom",
     total_orders: toInt(batchRow.total_orders),
     gross_revenue_idr: grossRevenue,
     detected_leakage_idr: toInt(batchRow.detected_leakage_idr),

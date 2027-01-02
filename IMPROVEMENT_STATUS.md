@@ -11,7 +11,7 @@ Snapshot Phase 0. Bukti lokal mencakup pekerjaan yang belum digabung. DONE lokal
 | 3.2 | DONE | Lokal proposal berversi, HitlReviewDrawer dan workflow.test.ts untuk edit, replay, konflik. Integrasi #5 dan QA #10 |
 | 3.3 | IN_PROGRESS | graph.ts memanggil alat tetap. Validasi izin #6 |
 | 4.1 | IN_PROGRESS | audit-rules.test.ts, matriks batas #3 |
-| 4.2 | BLOCKED | Simulasi aturan, penerapan perlu sumber dan review #7 |
+| 4.2 | IN_PROGRESS | Matriks keterlacakan [RULE_TRACEABILITY](docs/regulations/RULE_TRACEABILITY.md), `src/lib/rules/rule-metadata.ts` dan `tests/rule-traceability.test.ts` (#7, melengkapi [REVIEW](docs/rules/REVIEW.md)). Penerapan data merchant nyata tetap menunggu verifikasi kontrak toko, Kepmen teknis dan review ahli pajak |
 | 4.3 | IN_PROGRESS | Margin di audit-rules.ts, SKU ambigu #3 |
 | 4.4 | IN_PROGRESS | persist-audit dan hitl-idempotency, rollback #5 dan idempotensi upload #15 |
 | 4.5 | DONE | Lokal hash-chain.ts dan sembilan tes, tanpa jaminan terhadap perubahan seluruh DB oleh administrator |

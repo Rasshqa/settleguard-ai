@@ -39,3 +39,9 @@ it("restores a PostgreSQL interrupt in a new graph and saver instance", async ()
     await saver.deleteThread(thread);
   }
 });
+
+it("requires checkpoint migration v5 and a readable task_path before running audits", async () => {
+  const { rows } = await getPool().query("SELECT max(v) AS version FROM public.checkpoint_migrations");
+  expect(rows[0].version, "Run npm run db:migrate on the disposable test database").toBeGreaterThanOrEqual(5);
+  await getPool().query("SELECT task_path FROM public.checkpoint_writes LIMIT 0");
+});

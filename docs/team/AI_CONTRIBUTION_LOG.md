@@ -10,7 +10,7 @@ Astra membatasi informasi prompt dan memeriksa kesesuaian resi Vision. Dua regre
 
 | Issue | Manusia penanggung jawab | Bantuan AI | Bukti | Review manusia |
 |---|---|---|---|---|
-| #7 | Arsa (pairing dengan Rashqa) | Antigravity (Gemini) meriset sumber resmi Permen UMKM 3/2026 & PMK 37/2025 (Pasal 6, 7, 8, 10 + Siaran Pers DJP SP-23/2026 1 Oktober 2026), memisahkan tanggal berlaku PMK (`2025-07-14`) dari mulai pemungutan marketplace (`2026-10-01`) beserta batas 4 PMSE yang ditunjuk, memisahkan syarat pengecualian/objek/pengurang dasar dan arah kondisi surat pernyataan di `src/lib/rules/rule-metadata.ts` & [RULE_TRACEABILITY](../../docs/regulations/RULE_TRACEABILITY.md), serta memisahkan kelompok tes metadata statis, fixture deklaratif, dan perhitungan nyata di `tests/rule-traceability.test.ts` tanpa mengubah rumus | `npm test -- rule-traceability` (8/8 lulus), `npm run lint` (0 error), `git diff --check` (0); `typecheck` lokal gagal hanya di `tests/runtime-checkpoint.test.ts` (`node_modules` lokal belum `npm ci`) — tunggu hasil CI penuh | Menunggu tinjauan manusia |
+| #4 | Fagian | Hermes Agent menjalankan pengujian Playwright headless dua ukuran, pengumpulan metrik DOM/A11y, verifikasi 2D Lite & keyboard, dan penyusunan laporan baseline F01 (termasuk revisi review: matriks reduced-motion 1280 px, provenance bukti, dan run ulang di `2808c29`). | [Laporan Baseline QA](qa/F01-BASELINE-REPORT.md) · [Artefak run](qa/f01/README.md) | Menunggu review ulang |
 | #26 | Rashqa | Astra memperbarui dependensi, menguji checkpoint lintas versi dan memeriksa hasil audit | [Bukti dan batasan](DEPENDENCIES.md) | Belum tercatat |
 | #13 | Rashqa | Atas arahan Rashqa untuk melanjutkan lintas peran, Astra memperbarui paket SheetJS, memeriksa aturan dan menjalankan QA browser untuk kandidat freeze. Lihat [hasil, kegagalan awal dan batas pengujian](FREEZE.md). Bukti tersebut mendukung #7 dan #12. Tidak ada klaim bahwa Arsa atau Fagian telah memeriksa atau menyetujui hasil ini. Review manusia masih menunggu. | [Pra-freeze](FREEZE.md) | Belum tercatat |
 | #1 | Rashqa | Astra/Codex menginventarisasi baseline, menyusun spesifikasi, issue, panduan dan CI | [Laporan](../../IMPROVEMENT_REPORT.md) | Belum tercatat |
@@ -25,6 +25,16 @@ Rashqa menetapkan pembagian peran dan batas freeze. Kepemilikan tiket tidak memb
 
 Astra mengintegrasikan pekerjaan lokal untuk proposal, transaksi, verifikasi, log dan pemulihan checkpoint beserta penyesuaian drawer. Rashqa mengizinkan integrasi lintas peran agar pengujian dapat berlanjut. Regresi gagal sebelum patch ketika draft masih dapat ditimpa. Setelah patch, 95 tes lulus dengan PostgreSQL lokal, termasuk dua pemanggil bersamaan dan gangguan sebelum serta sesudah commit. Review manusia belum tercatat.
 
+## #38 · Rashqa
+
+Codex membantu mendesain beranda, navigasi, laporan contoh, status perhitungan dan kesiapan tombol tinjauan. Maskot dibuat dengan OpenAI ImageGen, lalu dikonversi ke WebP. Instruksi manusia meminta perbaikan UI dan pemeriksaan desktop serta ponsel dilakukan otomatis melalui Chromium. [Bukti uji dengan data sintetis](qa/demo-ui/README.md). Review dan penjelasan mandiri oleh manusia masih menunggu.
+
 ## #9 · Rashqa
 
 Astra menambahkan kontrak SSE, pembatasan payload, reconnect console dan tes event dengan PostgreSQL lokal. Tes gagal saat ID proses belum ada, lalu 96/96 tes lulus setelah perubahan. Review manusia belum tercatat.
+
+## #16 · Rashqa
+
+Codex membantu menyusun ADR 0006, migrasi, API identitas dan keanggotaan, pemeriksaan akses di server dan tes regresi. Tes persiapan upload menemukan cookie demo ikut terbit untuk merchant. Setelah perbaikan, 7/7 tes akses dan 131/131 tes repo lulus dengan PostgreSQL lokal. Uji HTTP build lokal mencakup verifikasi, login, pembuatan toko, upload dan penolakan cookie lama setelah logout. Email dan Google memakai stub. Arsa menyetujui revisi awal pada [PR #36](https://github.com/Rasshqa/settleguard-ai/pull/36).
+
+Rashqa meminta sinkronisasi #16 setelah #39. Codex menggabungkan main ke kandidat PR di worktree terisolasi dan memeriksa hasil integrasi upload. Sebanyak 25/25 tes terarah dan 132/132 tes repo lulus. Uji lokal tambahan mencakup 56 pemeriksaan HTTP dengan dua toko sintetis, tiga peran dan email simulasi. Chromium membuka demo dari beranda 390 px serta pilihan variasi kolom 1280 px sampai keputusan pertama, muat ulang dan unduhan PDF. Penjelasan Rashqa dan pemeriksaan manusia atas hasil integrasi masih menunggu.

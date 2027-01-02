@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { AnimatePresence, m } from "framer-motion";
 import {
   Activity,
-  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   FileSpreadsheet,
@@ -130,6 +130,10 @@ export function WorkspaceShell({
   hitlApprovals,
   skuPriceUpdates,
 }: WorkspaceShellProps) {
+  // A refreshed report can contain a pending approval before the drawer is interactive.
+  const [reviewReady, setReviewReady] = useState(false);
+  useEffect(() => setReviewReady(true), []);
+
   const [coreState, setCoreState] = useState<AgentCoreState>(() =>
     mapBatchStatusToAgentCoreState(batch.status)
   );
@@ -302,12 +306,28 @@ export function WorkspaceShell({
     }
   };
 
+  // Only the persisted batch status can distinguish a failed audit from a lost connection.
+  if (batch.status === "FAILED") {
+    return (
+      <main className="min-h-screen bg-cream px-4 py-12 text-ink">
+        <section role="alert" className="mx-auto max-w-xl space-y-4 rounded-3xl bg-white p-6">
+          <h1 className="text-2xl font-bold text-danger">Pemeriksaan gagal</h1>
+          <p>Proses berhenti sebelum hasil siap. Pemeriksaan ini tidak dapat dilanjutkan.</p>
+          <p>Mulai pemeriksaan baru lalu unggah ulang laporan atau pilih kembali demo.</p>
+          <Link href="/workspace" className="inline-flex min-h-[44px] items-center rounded-full bg-lime px-5 font-bold text-ink">
+            Cek Baru
+          </Link>
+        </section>
+      </main>
+    );
+  }
+
+  const processing = effectiveBatchStatus === "PROCESSING";
+  const resultsReady = Boolean(deterministicSummary) && !processing;
   const progressPct =
     orderedApprovals.length > 0
       ? Math.round((completedStepCount / orderedApprovals.length) * 100)
-      : effectiveBatchStatus === "PROCESSING"
-        ? 15
-        : 0;
+      : 0;
 
   return (
     <MotionProvider>
@@ -319,17 +339,15 @@ export function WorkspaceShell({
           Langsung ke konten utama
         </a>
 
-        <header className="sticky top-0 z-30 border-b border-border-soft bg-cream/95 backdrop-blur-md">
-          <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+        <header className="sticky top-0 z-30 border-b border-ink/20 bg-cream">
+          <div className="mx-auto flex h-16 max-w-[1192px] items-center justify-between gap-3 px-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
               <Link
                 href="/"
                 aria-label="Kembali ke beranda SettleGuard AI"
                 className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full pr-2 text-sm font-extrabold text-ink transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-charcoal"
               >
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-charcoal text-lime">
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                </span>
+                <Image src="/settleguard-logo.png" width={32} height={32} alt="" className="size-8 shrink-0 object-contain" />
                 <span className="hidden sm:inline">SettleGuard AI</span>
               </Link>
               <span className="hidden h-5 w-px bg-border-soft sm:inline-block" />
@@ -361,45 +379,54 @@ export function WorkspaceShell({
 
         <main
           id="main-content"
-          className="mx-auto max-w-5xl space-y-10 px-4 py-8 sm:px-6 sm:py-10"
+          className="mx-auto max-w-[1192px] space-y-8 px-4 py-8 sm:px-6 sm:py-10"
         >
           <section
             aria-label="Ringkasan hasil pengecekan"
-            className="grid items-center gap-8 border-b border-border-soft pb-8 lg:grid-cols-12"
+            className="grid items-center gap-6 rounded-3xl border border-ink bg-white p-5 shadow-[4px_4px_0_var(--color-ink)] sm:p-8 lg:grid-cols-12"
           >
-            <div className="space-y-6 lg:col-span-8">
+            <div className="space-y-6 lg:col-span-8 lg:min-w-0">
               <div className="space-y-2">
                 <p className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-charcoal uppercase">
                   <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  Potensi dana yang bisa diklaim kembali
+                  Potensi selisih biaya
                 </p>
-                <div className="flex flex-wrap items-baseline gap-3">
-                  <h1 className="font-mono text-4xl font-extrabold tracking-tight text-ink tabular-nums sm:text-5xl">
-                    {formatRupiah(effectiveSummary.total_leakage_idr)}
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <h1
+                    aria-live="polite"
+                    className="min-w-0 text-[clamp(1.8rem,8vw,3.65rem)] leading-tight font-extrabold tracking-[-0.05em] text-ink tabular-nums [overflow-wrap:anywhere]"
+                  >
+                    {resultsReady
+                      ? formatRupiah(effectiveSummary.total_leakage_idr)
+                      : processing
+                        ? "Menghitung selisih…"
+                        : "Hasil belum tersedia"}
                   </h1>
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-charcoal">
-                    Terverifikasi · Selisih Rp0
-                  </span>
+                  {resultsReady && (
+                    <span className="text-xs font-semibold text-muted">
+                      {batch.preset_type === "custom" ? "Perlu ditinjau" : "Data simulasi"}
+                    </span>
+                  )}
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-4 border-y border-border-soft py-5 sm:grid-cols-3">
                 <div>
                   <p className="text-xs text-muted">Total penjualan</p>
-                  <p className="mt-0.5 font-mono text-base font-bold text-ink tabular-nums sm:text-lg">
+                  <p className="mt-0.5 font-mono text-base font-bold text-ink tabular-nums [overflow-wrap:anywhere] sm:text-lg">
                     {formatRupiah(effectiveSummary.gross_revenue_idr)}
                   </p>
                 </div>
                 <div>
                   <p className="text-xs text-muted">Jumlah pesanan</p>
-                  <p className="mt-0.5 font-mono text-base font-bold text-ink tabular-nums sm:text-lg">
+                  <p className="mt-0.5 font-mono text-base font-bold text-ink tabular-nums [overflow-wrap:anywhere] sm:text-lg">
                     {effectiveSummary.total_orders} pesanan
                   </p>
                 </div>
                 <div className="col-span-2 sm:col-span-1">
-                  <p className="text-xs text-muted">Produk untung tipis</p>
-                  <p className="mt-0.5 font-mono text-base font-bold text-ink tabular-nums sm:text-lg">
-                    {effectiveSummary.eroded_sku_count} produk
+                  <p className="text-xs text-muted">Margin di bawah target</p>
+                  <p className="mt-0.5 font-mono text-base font-bold text-ink tabular-nums [overflow-wrap:anywhere] sm:text-lg">
+                    {resultsReady ? `${effectiveSummary.eroded_sku_count} produk` : "—"}
                   </p>
                 </div>
               </div>
@@ -407,7 +434,7 @@ export function WorkspaceShell({
               <div className="space-y-2 pt-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
                   <span className="font-semibold text-charcoal">
-                    Pantauan batas bebas pajak Rp500 juta
+                    Omzet simulasi terhadap ambang Rp500 juta
                   </span>
                   <span
                     className={`font-mono font-bold tabular-nums ${
@@ -436,7 +463,7 @@ export function WorkspaceShell({
               </div>
             </div>
 
-            <div className="lg:col-span-4">
+            <div className="min-w-0 lg:col-span-4">
               <AgentCoreWrapper
                 state={coreState}
                 activeGateLabel={activeGateLabel}
@@ -445,35 +472,39 @@ export function WorkspaceShell({
           </section>
 
           <section
-            aria-label="Progres penyelesaian Anda"
+            aria-label="Progres peninjauan"
             className="flex flex-col justify-between gap-5 rounded-3xl bg-charcoal p-6 text-white sm:flex-row sm:items-center sm:p-7"
           >
-            <div className="flex-1 space-y-3">
+            <div className="min-w-0 flex-1 space-y-3">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="font-mono text-xs font-bold text-lime uppercase">
                   {orderedApprovals.length === 0
-                    ? "Sedang menyiapkan langkah"
+                    ? (processing ? "Pemeriksaan berjalan" : "Langkah belum tersedia")
                     : completedStepCount === orderedApprovals.length
-                      ? "Semua 3 langkah selesai"
-                      : `Baru ${completedStepCount} dari ${orderedApprovals.length} langkah selesai`}
+                      ? "Semua langkah selesai"
+                      : `${completedStepCount} dari ${orderedApprovals.length} langkah selesai`}
                 </span>
               </div>
               <p className="text-sm text-zinc-300">
                 {orderedApprovals.length === 0
-                  ? "Laporan sedang dihitung. Tiga langkah persetujuan Anda akan siap dalam beberapa detik."
+                  ? (processing
+                      ? "Biarkan halaman ini terbuka. Hasil pemeriksaan akan muncul otomatis."
+                      : "Buka tab proses untuk memeriksa status laporan.")
                   : activeApproval
-                    ? `Langkah berikutnya: ${GATE_SHORT_NAMES[activeApproval.gate_type]}. Tinjau angkanya lalu unduh dokumen siap pakai.`
+                    ? `Langkah berikutnya: ${GATE_SHORT_NAMES[activeApproval.gate_type]}. Periksa bukti dan angkanya sebelum mengambil keputusan.`
                     : "Semua dokumen yang disetujui siap diunduh kapan saja dari daftar di bawah."}
               </p>
 
-              <div className="h-2 w-full max-w-md overflow-hidden rounded-full bg-white/15">
-                <m.div
-                  animate={{ scaleX: progressPct / 100 }}
-                  transition={{ duration: 0.3, ease: EASE_OUT_EXPO }}
-                  style={{ originX: 0 }}
-                  className="h-full w-full rounded-full bg-lime"
-                />
-              </div>
+              {orderedApprovals.length > 0 && (
+                <div aria-hidden className="h-2 w-full max-w-md overflow-hidden rounded-full bg-white/15">
+                  <m.div
+                    animate={{ scaleX: progressPct / 100 }}
+                    transition={{ duration: 0.3, ease: EASE_OUT_EXPO }}
+                    style={{ originX: 0 }}
+                    className="h-full w-full rounded-full bg-lime"
+                  />
+                </div>
+              )}
 
               {orderedApprovals.length > 0 && (
                 <div className="flex flex-wrap gap-2 pt-1">
@@ -487,6 +518,7 @@ export function WorkspaceShell({
                       <button
                         key={a.id}
                         type="button"
+                        disabled={!reviewReady}
                         onClick={() => setSelectedGate(a.gate_type)}
                         className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime ${
                           active
@@ -510,10 +542,11 @@ export function WorkspaceShell({
             {activeApproval && (
               <button
                 type="button"
+                disabled={!reviewReady}
                 onClick={() => setSelectedGate(activeApproval.gate_type)}
                 className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-full bg-lime px-6 text-sm font-bold text-ink transition-all hover:bg-lime-hover active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime"
               >
-                <span>Tinjau Langkah Berikutnya</span>
+                <span>{reviewReady ? "Tinjau Langkah Berikutnya" : "Menyiapkan tinjauan…"}</span>
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </button>
             )}

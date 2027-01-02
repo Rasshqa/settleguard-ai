@@ -1,0 +1,56 @@
+[
+  {
+    "width": 1280,
+    "reduced": false,
+    "steps": [
+      {
+        "label": "awal",
+        "canvas": false,
+        "text": null,
+        "toggleLabel": "Lihat animasi pemindaian 3D"
+      },
+      {
+        "label": "setelah klik tombol pemindaian",
+        "canvas": true,
+        "text": null,
+        "toggleLabel": null
+      }
+    ]
+  },
+  {
+    "width": 1280,
+    "reduced": true,
+    "steps": [
+      {
+        "label": "awal",
+        "canvas": false,
+        "text": null,
+        "toggleLabel": "Lihat ilustrasi pemindaian"
+      },
+      {
+        "label": "setelah klik tombol pemindaian",
+        "canvas": false,
+        "text": "Animasi dinonaktifkan sesuai pengaturan perangkat.",
+        "toggleLabel": null
+      }
+    ]
+  },
+  {
+    "width": 390,
+    "reduced": true,
+    "steps": [
+      {
+        "label": "awal",
+        "canvas": false,
+        "text": null,
+        "toggleLabel": "Lihat ilustrasi pemindaian"
+      },
+      {
+        "label": "setelah klik tombol pemindaian",
+        "canvas": false,
+        "text": "Animasi dinonaktifkan sesuai pengaturan perangkat.",
+        "toggleLabel": null
+      }
+    ]
+  }
+]

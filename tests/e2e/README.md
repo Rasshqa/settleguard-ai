@@ -22,3 +22,9 @@ NODE_PATH="$qa_tools/node_modules" CHROMIUM_PATH="$(command -v chromium)" node t
 ```
 
 Harness membuat tiga batch, memakai cookie sesi lokal, menunggu respons server, memeriksa hasil keputusan, unduhan dan rantai audit. Screenshot masuk ke .scratch/qa secara default. Periksa isi sebelum membagikan. Hentikan server setelah pengujian dan gunakan database sementara yang baru saat mengulang.
+
+Untuk menguji koneksi putus dan audit gagal, gunakan server lokal di atas dan ekspor DATABASE_URL yang sama di terminal kedua. Skrip mengubah status satu batch demo yang baru dibuat pada database uji.
+
+```bash
+NODE_PATH="$qa_tools/node_modules" CHROMIUM_PATH="$(command -v chromium)" node tests/e2e/failed-audit.cjs
+```

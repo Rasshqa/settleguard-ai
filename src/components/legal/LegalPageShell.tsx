@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import Image from "next/image";
 
 interface LegalPageShellProps {
   title: string;
@@ -34,7 +35,7 @@ export function LegalPageShell({
             <span>Kembali ke Beranda</span>
           </Link>
           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-charcoal">
-            <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <Image src="/settleguard-logo.png" width={20} height={20} alt="" className="size-5 shrink-0 object-contain" />
             <span>SettleGuard AI</span>
           </span>
         </div>

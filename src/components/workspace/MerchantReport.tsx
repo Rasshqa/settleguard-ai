@@ -148,7 +148,31 @@ export default function MerchantReport({ children }: { children: React.ReactNode
             <button className={button}>Masuk</button>
           </fieldset>
         </form>
-      ) : !stores.length ? <p>Belum ada akses toko. Hubungi pemilik toko.</p> : (
+      ) : !stores.length ? (
+        <form className="space-y-4" onSubmit={event => {
+          event.preventDefault();
+          const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
+          void run(async () => {
+            if (!name) throw new Error("Isi nama toko.");
+            const res = await post("stores", { action: "create", name });
+            if (res.status === 401) {
+              setStores(null);
+              throw new Error("Sesi berakhir. Silakan masuk kembali.");
+            }
+            if (!res.ok) throw new Error("Toko belum dibuat. Periksa nama toko lalu coba lagi.");
+            await loadStores();
+          });
+        }}>
+          <h3 className="text-lg font-bold">Buat toko pertama</h3>
+          <p>Anda akan menjadi Owner toko baru. Untuk bergabung dengan toko yang sudah ada, minta akses kepada pemiliknya.</p>
+          <label className="block">Nama toko
+            <input className={field + " text-ink"} name="name" required maxLength={128}
+              disabled={busy} autoComplete="off" placeholder="Kedai Contoh" />
+          </label>
+          <p className="text-sm">Gunakan nama contoh untuk simulasi. Jangan masukkan identitas pribadi atau nomor pajak.</p>
+          <button className={button} disabled={busy}>{busy ? "Membuat toko…" : "Buat toko"}</button>
+        </form>
+      ) : (
         <>
           <label className="block">Pilih toko
             <select className={field + " text-ink"} disabled={busy} value={selected} onChange={event => {

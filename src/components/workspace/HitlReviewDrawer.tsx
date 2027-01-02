@@ -1,4 +1,6 @@
 "use client";
+
+import { simulationProfile } from "@/lib/merchant/simulation-profile";
 import { canonicalJson, revisionContent } from "@/lib/hitl/canonical";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -42,6 +44,7 @@ export interface HitlReviewDrawerProps {
   approvals: HitlApproval[];
   storeContext: StoreContext;
   batchStatus: BatchStatus;
+  merchantReport: boolean;
   findings?: AuditFinding[];
   skuPriceUpdates?: SkuPriceUpdate[];
   selectedGate?: GateType | null;
@@ -256,6 +259,7 @@ export function HitlReviewDrawer({
   approvals,
   storeContext,
   batchStatus,
+  merchantReport,
   findings = [],
   skuPriceUpdates = [],
   selectedGate: controlledGate,
@@ -700,6 +704,10 @@ export function HitlReviewDrawer({
   const activeDiffEntries = activeApproval?.human_override_diff
     ? Object.entries(activeApproval.human_override_diff)
     : [];
+  const simulationOnly = merchantReport && activeApproval?.gate_type === "GATE_2_TAX_PMK37";
+  const fixture = simulationProfile(storeContext.store_name);
+  const fixtureSelected = storeProfile.fictional_npwp === fixture.fictional_npwp &&
+    storeProfile.owner_name === fixture.owner_name && storeProfile.address === fixture.address;
   const canActOnGate = activeApproval?.decision === "ACTIVE_PENDING";
 
   return (
@@ -1065,6 +1073,17 @@ export function HitlReviewDrawer({
                           </span>
                         )}
                       </div>
+                      {simulationOnly ? (
+                        <div className="space-y-3 rounded-xl bg-cream p-4 text-sm text-ink">
+                          <p>PDF simulasi saja. Jangan masukkan identitas asli. Profil contoh hanya berlaku untuk laporan ini, tanpa pelaporan otomatis.</p>
+                          <p>{fixture.store_name} · {fixture.owner_name} · {fixture.address} · NPWP fiktif {fixture.fictional_npwp}</p>
+                          {canActOnGate && <label className="flex items-start gap-2">
+                            <input type="checkbox" checked={fixtureSelected} disabled={Boolean(submittingDecision)}
+                              onChange={event => setStoreProfile(event.target.checked ? fixture : getInitialStoreProfile(activeApproval, storeContext))} />
+                            Gunakan profil contoh lalu pilih Simpan Perubahan, atau pilih Lewati tanpa membuat PDF.
+                          </label>}
+                        </div>
+                      ) : (
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div className="space-y-1">
                           <label
@@ -1151,6 +1170,7 @@ export function HitlReviewDrawer({
                           />
                         </div>
                       </div>
+                      )}
                     </div>
 
                     <div className="space-y-1.5">
@@ -1430,7 +1450,7 @@ export function HitlReviewDrawer({
                   <div className="flex flex-col gap-2 sm:flex-row">
                     <button
                       type="button"
-                      disabled={Boolean(submittingDecision)}
+                      disabled={Boolean(submittingDecision) || simulationOnly}
                       onClick={() => handleResolve("APPROVED")}
                       className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full bg-charcoal px-4 py-2 text-xs font-bold text-lime hover:bg-charcoal-deep disabled:opacity-60"
                     >
@@ -1446,7 +1466,7 @@ export function HitlReviewDrawer({
                     </button>
                     <button
                       type="button"
-                      disabled={Boolean(submittingDecision)}
+                      disabled={Boolean(submittingDecision) || (simulationOnly && !fixtureSelected)}
                       onClick={() => handleResolve("EDITED")}
                       className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full bg-lime px-4 py-2 text-xs font-bold text-ink hover:bg-lime-hover disabled:opacity-60"
                     >

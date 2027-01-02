@@ -90,11 +90,15 @@ export function storeScope(id: string) {
   return "store:" + id;
 }
 
-export async function cookieScope(jar: CookieJar, permission: Permission = "read") {
+export async function workspaceAccess(jar: CookieJar, permission: Permission = "read") {
   const merchant = jar.get(merchantCookie);
-  if (!merchant) return ownerHash(jar.get(sessionCookie)?.value);
+  if (!merchant) return { scope: ownerHash(jar.get(sessionCookie)?.value), role: null };
   const actor = await storeActor(ownerHash(merchant.value), permission);
-  return actor ? storeScope(actor.store_id) : null;
+  return { scope: actor ? storeScope(actor.store_id) : null, role: actor?.role ?? null };
+}
+
+export async function cookieScope(jar: CookieJar, permission: Permission = "read") {
+  return (await workspaceAccess(jar, permission)).scope;
 }
 
 export async function requestScope(request: Request, permission: Permission = "read") {

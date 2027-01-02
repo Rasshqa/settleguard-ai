@@ -7,11 +7,63 @@ const XLSX = require("xlsx");
 const { getPool, closePool } = require("../../src/lib/db/pool.ts");
 const { challenge, setPassword } = require("../../src/lib/merchant/identity.ts");
 
+async function review(page, base, initial, seed) {
+  page.on("dialog", d => d.accept());
+  const decisions = [seed === "1" ? "EDITED" : "APPROVED", "REJECTED", "APPROVED"];
+  for (const [i, decision] of decisions.entries()) {
+    await page.getByRole("button", { name: "Tinjau Langkah Berikutnya" }).click();
+    const dialog = page.getByRole("dialog");
+    if (decision === "EDITED") await dialog.locator("textarea").first().fill("Klaim biaya pesanan sintetis setelah pemeriksaan manual.");
+    if (i === 1) await dialog.getByText(/Profil pajak belum lengkap/).waitFor();
+    const name = { EDITED: "Simpan Perubahan", REJECTED: "Lewati", APPROVED: "Setujui" }[decision];
+    const [res] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith("/resolve")),
+      dialog.getByRole("button", { name, exact: true }).click(),
+    ]);
+    assert.equal(res.status(), 200);
+    const body = res.request().postDataJSON();
+    assert.equal(body.proposal_hash, initial.hitl_approvals[i].proposal_hash);
+    assert.equal(body.proposal_version, initial.hitl_approvals[i].proposal_version);
+    if (decision === "EDITED") assert.match(body.revision_hash, /^[a-f0-9]{64}$/);
+    if (seed === "1") {
+      await page.reload({ waitUntil: "domcontentloaded" });
+    } else {
+      await dialog.getByRole("button", { name: "Tutup panel tinjauan" }).click();
+      await dialog.waitFor({ state: "hidden" });
+    }
+  }
+  await page.getByText("Tinjauan selesai", { exact: true }).waitFor();
+  assert.equal(await page.getByText(/riwayat terverifikasi/i).count(), 0);
+  if (process.env.QA_OUT) await page.screenshot({ path: process.env.QA_OUT + "/review-" + seed + ".png", fullPage: true });
+  const api = base + "/api/v1";
+  const result = await (await page.request.get(api + "/audits/" + initial.batch.thread_id + "/state")).json();
+  assert.equal(result.batch.status, "COMPLETED");
+  assert.deepEqual(result.hitl_approvals.map(g => g.decision), decisions);
+  assert.equal(result.deterministic_summary.total_leakage_idr, initial.deterministic_summary.total_leakage_idr);
+  for (const gate of result.hitl_approvals) {
+    const url = "/api/v1/documents/" + gate.id + "/download";
+    const doc = await page.request.get(base + url);
+    const allowed = gate.decision !== "REJECTED";
+    assert.equal(doc.status(), allowed ? 200 : 409);
+    assert.equal(await page.locator('a[href="' + url + '"]').count(), allowed ? 1 : 0);
+    if (allowed) assert((await doc.body()).length > 0);
+  }
+  await page.getByRole("tab", { name: /Riwayat/ }).click();
+  const [verified] = await Promise.all([
+    page.waitForResponse(r => r.url().includes("/audit-logs/verify?")),
+    page.getByRole("button", { name: "Cek Keaslian Riwayat" }).click(),
+  ]);
+  assert.equal((await verified.json()).valid, true);
+  await page.getByText("Semua catatan asli dan utuh").waitFor();
+  console.log(seed, result.batch.status, decisions.join("/"), "verified");
+}
+
 async function run() {
   const base = process.env.MERCHANT_ORIGIN;
   assert.match(base, /^https?:\/\/(127\.0\.0\.1|localhost):\d+$/);
   const run = randomUUID();
   const email = run + "@example.test";
+  const peerEmail = "peer-" + email;
   const password = randomUUID();
   process.env.MERCHANT_MAIL_URL = "https://mail.example.test/send";
   process.env.MERCHANT_MAIL_KEY = randomUUID();
@@ -26,12 +78,20 @@ async function run() {
   let browser;
   try {
     await challenge(email, "verify");
-    global.fetch = original;
     await setPassword(token, "verify", password);
+    await challenge(peerEmail, "verify");
+    await setPassword(token, "verify", password);
+    global.fetch = original;
     for (const role of ["Owner", "Accountant", "Viewer"]) {
       await db.query(`WITH shop AS (INSERT INTO merchant_stores(name) VALUES ($1) RETURNING id)
         INSERT INTO store_memberships(store_id,user_id,role)
         SELECT shop.id,u.id,$2 FROM shop,merchant_users u WHERE u.email=$3`, [role + run, role, email]);
+    }
+    // Second account reviews the accountant's store and can only read the first store.
+    for (const [shop, role] of [["Accountant", "Owner"], ["Owner", "Viewer"]]) {
+      await db.query(`INSERT INTO store_memberships(store_id,user_id,role)
+        SELECT s.id,u.id,$1 FROM merchant_stores s, merchant_users u WHERE s.name=$2 AND u.email=$3`,
+        [role, shop + run, peerEmail]);
     }
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
     const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
@@ -40,6 +100,11 @@ async function run() {
     await page.getByLabel("Email", { exact: true }).fill(email);
     await page.getByLabel("Kata sandi").fill(password);
     await page.getByRole("button", { name: "Masuk", exact: true }).click();
+    const peer = await browser.newPage({ ignoreHTTPSErrors: true });
+    await peer.goto(base + "/workspace");
+    await peer.getByLabel("Email", { exact: true }).fill(peerEmail);
+    await peer.getByLabel("Kata sandi").fill(password);
+    await peer.getByRole("button", { name: "Masuk", exact: true }).click();
     const picker = page.getByRole("combobox", { name: "Pilih toko" });
     const choose = role => picker.selectOption({ label: role + run + " · " + role });
     await choose("Viewer");
@@ -159,7 +224,7 @@ async function run() {
       assert.equal(res.status(), 201);
       await page.waitForURL(base + "/workspace/*");
       const thread_id = new URL(page.url()).pathname.split("/").at(-1);
-      await page.getByRole("button", { name: "Tinjau Langkah Berikutnya" }).waitFor();
+      await page.getByText("0 dari 3 langkah selesai").waitFor();
       const state = await (await page.request.get(base + "/api/v1/audits/" + thread_id + "/state")).json();
       if (seed !== "7" && seed !== "3") {
         const source = await db.query("SELECT store_context->'_ingest'->'provenance' AS src FROM settlement_batches WHERE thread_id=$1", [thread_id]);
@@ -186,9 +251,38 @@ async function run() {
       if (ext === "xlsx") assert(state.transactions.some(tx => tx.order_id === "000123456789012345672"));
       assert.deepEqual(state.findings.map(f => [f.finding_type, f.discrepancy_idr]).sort(),
         [["ADMIN_DISCOUNT_MISSING", admin], ["COD_RETURN_OVERCHARGE", cod]]);
-      console.log(role, ext, state.batch.status);
+      if (seed !== "7") {
+        const peerRole = role === "Owner" ? "Viewer" : "Owner";
+        await Promise.all([
+          peer.waitForResponse(res => res.url().endsWith("/stores") && res.status() === 204),
+          peer.getByRole("combobox", { name: "Pilih toko" }).selectOption({ label: role + run + " · " + peerRole }),
+        ]);
+        await peer.goto(page.url());
+        const reader = role === "Owner" ? peer : page;
+        await reader.getByText(/Menunggu keputusan Owner/).waitFor();
+        await reader.getByRole("button", { name: /1. Surat Klaim/ }).click();
+        await reader.getByRole("dialog").waitFor();
+        assert.equal(await reader.getByRole("button", { name: /^(Setujui|Lewati|Simpan Perubahan)$/ }).count(), 0);
+        assert(await reader.locator("textarea").first().evaluate(el => el.readOnly));
+        await review(role === "Owner" ? page : peer, base, state, seed);
+        await reader.reload();
+        await reader.getByRole("link", { name: /Unduh Surat Klaim/ }).waitFor();
+        await peer.goto(base + "/workspace");
+      } else {
+        await review(page, base, state, seed);
+      }
       await page.goto(base + "/workspace");
     }
+    const previous = await picker.inputValue();
+    const oldLink = await page.getByRole("link", { name: "Riwayat audit toko" }).getAttribute("href");
+    await Promise.all([page.waitForResponse(res => res.url().endsWith("/stores") && res.status() === 204), choose("Viewer")]);
+    await page.getByText(/Viewer hanya/).waitFor();
+    assert.notEqual(await picker.inputValue(), previous);
+    await page.getByRole("link", { name: "Riwayat audit toko" }).click();
+    await page.getByText(/Belum ada audit/).waitFor();
+    const stale = await page.request.get(base + oldLink);
+    assert(!(await stale.text()).includes("Buka detail audit"));
+    await page.goto(base + "/workspace");
     await page.getByRole("button", { name: "Keluar" }).click();
     await page.getByLabel("Kata sandi").waitFor();
     assert.equal((await page.request.get(base + "/api/v1/stores")).status(), 401);
@@ -197,7 +291,7 @@ async function run() {
     await browser?.close();
     await db.query("DELETE FROM settlement_batches WHERE store_id IN (SELECT id FROM merchant_stores WHERE name LIKE $1)", ["%" + run]);
     await db.query("DELETE FROM merchant_stores WHERE name LIKE $1", ["%" + run]);
-    await db.query("DELETE FROM merchant_users WHERE email=$1", [email]);
+    await db.query("DELETE FROM merchant_users WHERE email IN ($1,$2)", [email, peerEmail]);
     await closePool();
   }
 }

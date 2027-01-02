@@ -571,6 +571,7 @@ export async function POST(request: Request) {
           owner_name: "Belum diisi", address: "Belum diisi", fictional_npwp: "Belum diisi" };
       }
 
+      const photo = inputs ? await manualPhoto(formData, parsedSheet.rows) : undefined;
       const evidenceImages: EvidenceImageRef[] = [];
       for (let idx = 0; idx < imageEntries.length; idx += 1) {
         const img = imageEntries[idx];
@@ -632,7 +633,7 @@ export async function POST(request: Request) {
         grossRevenueIdr = 0;
       }
 
-      evidenceImagesCount = evidenceImages.length;
+      evidenceImagesCount = evidenceImages.length + Number(Boolean(photo));
       canonicalReady = parsedSheet.is_canonical;
 
       storedContext = {
@@ -642,6 +643,7 @@ export async function POST(request: Request) {
           headers: parsedSheet.headers,
           raw_rows: parsedSheet.rows,
           evidence_images: evidenceImages,
+          manual_photo: photo,
           canonical_ready: parsedSheet.is_canonical,
         },
       };

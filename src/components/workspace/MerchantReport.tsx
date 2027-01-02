@@ -44,11 +44,35 @@ function ReportDownloads() {
   );
 }
 
+function ManualPhoto() {
+  const [preview, setPreview] = useState("");
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  return <fieldset className="space-y-2">
+    <legend>Bukti ongkir atau retur (opsional)</legend>
+    <p>Satu JPEG atau PNG hingga 1 MB dan 16 megapiksel. Tutupi data pribadi sebelum memilih foto.
+      Anggota toko dapat melihatnya untuk tinjauan manual. Foto tidak dibaca otomatis atau mengubah hasil audit.</p>
+    <label className="block">Foto bukti<input className={field + " text-ink"} type="file"
+      name={preview ? "photo" : undefined} accept="image/png,image/jpeg" onChange={event => {
+        const input = event.currentTarget;
+        const file = input.files?.[0];
+        const invalid = file && (!["image/png", "image/jpeg"].includes(file.type) || file.size > 1024 * 1024);
+        input.setCustomValidity(invalid ? "Pilih JPEG atau PNG maksimal 1 MB." : "");
+        if (invalid) input.reportValidity();
+        setPreview(file && !invalid ? URL.createObjectURL(file) : "");
+      }} /></label>
+    {preview && <>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="max-h-48" alt="Pratinjau foto bukti" src={preview} />
+      <label className="block">ID pesanan pada foto<input className={field + " text-ink"} name="photo_order" required /></label>
+    </>}
+  </fieldset>;
+}
+
 export default function MerchantReport({ children }: { children: React.ReactNode }) {
   const [stores, setStores] = useState<Store[] | null>(null);
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(googleFailed ? "Masuk dengan Google gagal. Coba lagi atau gunakan cara masuk sebelumnya." : "");
   const store = stores?.find(item => item.id === selected);
 
   async function run(action: () => Promise<void>) {
@@ -111,21 +135,57 @@ export default function MerchantReport({ children }: { children: React.ReactNode
         })}>Keluar</button>}
       </div>
       {!stores ? (
-        <form method="post" onSubmit={event => {
-          event.preventDefault();
-          const data = new FormData(event.currentTarget);
-          void run(async () => {
-            const res = await post("auth", { action: "login", email: data.get("email"), password: data.get("password") });
-            if (!res.ok) throw new Error(res.status === 401 ? "Periksa email dan kata sandi." : "Belum dapat masuk. Coba lagi nanti.");
-            await loadStores();
-          });
-        }}>
-          <fieldset disabled={busy} className="grid items-end gap-4 sm:grid-cols-[1fr_1fr_auto]">
-            <label>Email<input required type="email" autoComplete="username" name="email" className={field + " text-ink"} /></label>
-            <label>Kata sandi<input required type="password" name="password" autoComplete="current-password" maxLength={128} className={field + " text-ink"} /></label>
-            <button className={button}>Masuk</button>
-          </fieldset>
-        </form>
+        <div className="space-y-4">
+          {methods.google && <button type="button" className={button} disabled={busy} onClick={() => void run(async () => {
+            const res = await post("auth/google", {});
+            if (!res.ok) throw new Error("Google belum tersedia. Coba lagi nanti.");
+            const url = new URL((await res.json()).url);
+            if (url.origin !== "https://accounts.google.com") throw new Error("Tujuan masuk tidak valid.");
+            window.location.assign(url.href);
+          })}>Daftar atau masuk dengan Google</button>}
+          {!methods.google && !methods.email && <p>Akses merchant belum tersedia. Anda tetap bisa mencoba laporan contoh.</p>}
+          {methods.email && <>
+            {verified && <p role="status">Email terverifikasi. Masuk dengan email dan kata sandi baru Anda.</p>}
+            {mode === "verify" && <p>Jika pendaftaran tersedia, periksa kotak masuk Anda. Tempel kode 64 karakter dalam 15 menit dan buat kata sandi minimal 15 karakter.</p>}
+            <form key={mode} method="post" onSubmit={event => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              void run(async () => {
+                const res = await post("auth", { action: mode, ...Object.fromEntries(data) });
+                if (res.status === 429) throw new Error("Terlalu banyak percobaan. Silakan coba lagi nanti.");
+                if (!res.ok) throw new Error(res.status === 401 ? "Periksa email dan kata sandi." :
+                  mode === "verify" && res.status === 400 ? "Kode tidak valid atau kedaluwarsa. Minta kode baru dengan mendaftar lagi." :
+                  "Permintaan belum berhasil. Coba lagi nanti.");
+                if (mode === "register") setMode("verify");
+                else if (mode === "verify") {
+                  setVerified(true);
+                  setMode("login");
+                } else {
+                  setVerified(false);
+                  await loadStores();
+                }
+              });
+            }}>
+              <fieldset disabled={busy} className="grid items-end gap-4 sm:grid-cols-[1fr_1fr_auto]">
+                {mode === "verify" ?
+                  <label>Kode verifikasi<input required type="password" autoComplete="one-time-code" name="token" pattern="[a-f0-9]{64}" className={field + " text-ink"} /></label> :
+                  <label>Email<input required type="email" autoComplete="username" name="email" maxLength={254} className={field + " text-ink"} /></label>}
+                {mode !== "register" && <label>Kata sandi<input required type="password" name="password"
+                  autoComplete={mode === "verify" ? "new-password" : "current-password"} minLength={15} maxLength={128} className={field + " text-ink"} /></label>}
+                <button className={button}>{mode === "login" ? "Masuk" : mode === "register" ? "Kirim kode" : "Verifikasi email"}</button>
+              </fieldset>
+            </form>
+            <div className="flex flex-wrap gap-4">
+              {(["login", "register", "verify"] as const).filter(item => item !== mode).map(item => (
+                <button key={item} type="button" className="underline" disabled={busy} onClick={() => {
+                  setMode(item);
+                  setError("");
+                  setVerified(false);
+                }}>{item === "login" ? "Kembali ke login" : item === "register" ? "Daftar dengan email" : "Sudah punya kode"}</button>
+              ))}
+            </div>
+          </>}
+        </div>
       ) : !stores.length ? <p>Belum ada akses toko. Hubungi pemilik toko.</p> : (
         <>
           <label className="block">Pilih toko
@@ -145,6 +205,7 @@ export default function MerchantReport({ children }: { children: React.ReactNode
               {stores.map(item => <option key={item.id} value={item.id}>{item.name} · {item.role}</option>)}
             </select>
           </label>
+          {store && <a className="block font-bold text-lime underline" href={"/workspace/history?store=" + store.id}>Riwayat audit toko</a>}
           {store?.role === "Viewer" ? <p>Viewer hanya dapat melihat laporan. Hubungi Owner atau Accountant untuk mengunggah.</p> :
             store && <div key={selected} className="space-y-5">
             <ReportDownloads />
@@ -177,6 +238,6 @@ export default function MerchantReport({ children }: { children: React.ReactNode
       )}
       {error && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-ink">{error}</p>}
     </section>
-    {!stores && children}
+    {!stores && !busy && children}
   </>;
 }

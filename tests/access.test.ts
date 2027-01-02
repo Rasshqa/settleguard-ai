@@ -1,4 +1,8 @@
+import sharp from "sharp";
 import "./test-db";
+import { digest } from "@/lib/hitl/proposal";
+import { revisionContent } from "@/lib/hitl/canonical";
+import { simulationProfile } from "@/lib/merchant/simulation-profile";
 import { POST as initiateUpload } from "@/app/api/v1/audits/upload/session/route";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -164,6 +168,16 @@ it("separates Owner, Accountant and Viewer across two stores, API, SSE, document
     expect((await prepare(b)).status).toBe(403);
     expect((await stream(req(b), ctx)).status).toBe(404);
     expect((await state(req(b), ctx)).status).toBe(200);
+    const attempt = (patch: object, source = origin) => resolve(req(a, {
+      decision: "APPROVED", proposal_hash: gate.proposal_hash, proposal_version: gate.proposal_version,
+      ...patch,
+    }, { "Idempotency-Key": randomUUID(), origin: source }), params);
+    for (const source of ["", "https://other.example.test"]) expect((await attempt({}, source)).status).toBe(403);
+    expect((await attempt({ proposal_version: gate.proposal_version + 1 })).status).toBe(409);
+    expect((await attempt({ proposal_hash: "0".repeat(64) })).status).toBe(409);
+    expect((await attempt({ decision: "EDITED", edited_payload: { narrative_text: "Uji revisi" },
+      revision_hash: "0".repeat(64) })).status).toBe(409);
+    expect((await download(req(a), params)).status).toBe(409);
     expect((await decision(a)).status).toBe(200);
     expect((await decision(b)).status).toBe(404);
     expect((await download(req(c), params)).status).toBe(200);
@@ -230,6 +244,7 @@ it("verifies a signed Google stub, state, PKCE and nonce and refuses unverified 
   const publicKey = await exportJWK(pair.publicKey);
   const address = email("oidc");
   const subject = randomUUID();
+  expect((await begin(req("", {}, { origin: "https://other.example.test" }))).status).toBe(403);
   const start = await begin(req("", {}));
   expect(start.status).toBe(200);
   const args = new URL((await start.json()).url).searchParams;
@@ -246,6 +261,7 @@ it("verifies a signed Google stub, state, PKCE and nonce and refuses unverified 
   let currentNonce = nonce;
   let challenge: string | undefined;
   let codeUsed = false;
+  let expired = true;
   const fakeGoogle = vi.fn(async (url: URL | string, init: RequestInit) => {
     if (String(url) === "https://www.googleapis.com/oauth2/v3/certs") {
       return Response.json({ keys: [{ ...publicKey, alg: "RS256", kid: "fixture" }] });
@@ -257,10 +273,14 @@ it("verifies a signed Google stub, state, PKCE and nonce and refuses unverified 
     const id_token = await new SignJWT({ email: address, email_verified: verified, hd: "example.test", nonce: currentNonce })
       .setIssuer("https://accounts.google.com").setSubject(subject).setAudience(audience)
       .setProtectedHeader({ alg: "RS256", kid: "fixture" })
-      .setIssuedAt().setExpirationTime("2m").sign(pair.privateKey);
+      .setIssuedAt().setExpirationTime(expired ? 1 : "2m").sign(pair.privateKey);
     return Response.json({ id_token });
   });
   vi.stubGlobal("fetch", fakeGoogle);
+  verified = true;
+  expect((await callback(state!)).status).toBe(401);
+  expired = false;
+  verified = false;
   expect((await callback(state!)).status).toBe(401);
   verified = true;
   audience = "unrelated-client";
@@ -369,9 +389,11 @@ it("binds a real report to the active store and checks membership before parsing
   }));
   const sample = (await import("node:fs")).readFileSync("data/demo/demo-standard.csv", "utf8")
     .split(/\r?\n/).slice(0, 2).join("\n");
-  function send(cookie: string, text = sample, store = shop, source = origin, extra = false, prior: string | null = "0") {
+  function send(cookie: string, text = sample, store = shop, source = origin, extra = false, prior: string | null = "0", photos: File[] = [], order = "SHP-SG-2026-0001") {
     const body = new FormData();
     body.append("file", new File([text], "report.csv"));
+    for (const photo of photos) body.append("photo", photo);
+    if (photos.length) body.append("photo_order", order);
     if (prior !== null) body.append("ytd_prior_revenue_idr", prior);
     body.append("marketplace", "shopee");
     body.append("margin_percent", "20");
@@ -402,6 +424,19 @@ it("binds a real report to the active store and checks membership before parsing
   }
   expect((await grant("Viewer")).status).toBe(204);
   expect((await stores(req(member, { action: "select", store_id: shop }))).status).toBe(204);
+  const bytes = await sharp({ create: { width: 32, height: 24, channels: 3, background: "red" } }).withMetadata().png().toBuffer();
+  const photo = new File([new Uint8Array(bytes)], "private.png", { type: "image/png" });
+  const attach = (cookie: string, files: File[], store = shop, order?: string) =>
+    send(cookie, sample, store, origin, false, "0", files, order);
+  for (const cookie of ["", member]) expect((await attach(cookie, [photo])).status).toBe(403);
+  expect((await attach(actor, [photo], other)).status).toBe(403);
+  expect((await attach(actor, [photo], shop, "missing")).status).toBe(400);
+  expect((await attach(actor, [photo, photo])).status).toBe(400);
+  for (const bad of [new File([photo], "x.jpg", { type: "image/jpeg" }),
+    new File([photo.slice(0, 12)], "x.png", { type: "image/png" })]) {
+    expect((await attach(actor, [bad])).status).toBe(400);
+  }
+  expect((await attach(actor, [new File([new Uint8Array(1048577)], "large.png")])).status).toBe(413);
   expect((await send(member, "bad")).status).toBe(403);
   const { ORDER_FIELDS, RELEASE_FIELDS } = await import("@/lib/upload/columns");
   const pair = (cookie: string, target = shop, from = origin, size = 0) => {
@@ -448,15 +483,52 @@ it("binds a real report to the active store and checks membership before parsing
   expect((await excel(actor, ["Detail"])).status).toBe(201);
   expect((await send(actor)).status).toBe(201);
   expect((await grant("Accountant")).status).toBe(204);
-  const response = await send(member);
+  const response = await attach(member, [photo]);
   expect(response.status).toBe(201);
   const { thread_id } = await response.json();
   const ctx = { params: Promise.resolve({ threadId: thread_id }) };
   expect(await (await stream(req(member), ctx)).text()).toContain("WAITING_HITL");
   const result = await (await state(req(actor), ctx)).json();
+  const { ingest } = (await db.query("SELECT store_context->'_ingest' AS ingest FROM settlement_batches WHERE thread_id=$1", [thread_id])).rows[0];
+  expect(ingest.evidence_images).toEqual([]);
+  expect(JSON.stringify(ingest)).not.toContain("private.png");
+  expect(JSON.stringify(result)).not.toContain("data:image");
+  const meta = await sharp(Buffer.from(ingest.manual_photo.url.split(",")[1], "base64")).metadata();
+  expect(meta.format).toBe("jpeg");
+  expect(meta.exif).toBeUndefined();
   expect(result.batch).toMatchObject({ total_orders: 1, gross_revenue_idr: 2000000, status: "WAITING_HITL" });
   expect(result.store_context).toMatchObject({ ytd_prior_revenue_idr: 0, target_margin_bps: 2000 });
   expect(result.transactions[0].order_id).toBe("SHP-SG-2026-0001");
+  const decide = (i: number, profile?: ReturnType<typeof simulationProfile>) => {
+    const { id, proposal_version, proposal_hash } = result.hitl_approvals[i];
+    const edited_payload = profile && { store_profile: profile };
+    return resolve(req(actor, {
+      proposal_version, proposal_hash, decision: profile ? "EDITED" : "APPROVED",
+      edited_payload, revision_hash: edited_payload && digest(revisionContent(proposal_hash, proposal_version, edited_payload)),
+    }, { "Idempotency-Key": randomUUID() }), { params: Promise.resolve({ approvalId: id }) });
+  };
+  expect((await decide(0)).status).toBe(200);
+  const fixture = simulationProfile("Report" + run);
+  expect((await decide(1)).status).toBe(400);
+  expect((await decide(1, { ...fixture, fictional_npwp: "UNAPPROVED" })).status).toBe(400);
+  expect((await decide(1, { ...fixture, store_name: "Other" + run })).status).toBe(400);
+  expect((await decide(1, fixture)).status).toBe(200);
   expect((await stores(req(actor, { action: "select", store_id: other }))).status).toBe(204);
   expect((await state(req(actor), ctx)).status).toBe(404);
+});
+
+it("disables missing or invalid provider settings without issuing a challenge", async () => {
+  const { providers } = await import("@/lib/merchant/providers");
+  const { POST: begin } = await import("@/app/api/v1/auth/google/route");
+  vi.stubEnv("MERCHANT_GOOGLE_ID", "local-client");
+  vi.stubEnv("MERCHANT_GOOGLE_SECRET", " ");
+  expect((await begin(req("", {}))).status).toBe(503);
+  for (const value of ["", "invalid", "http://mail.example.test", "https://user@mail.example.test"]) {
+    vi.stubEnv("MERCHANT_MAIL_URL", value);
+    expect(providers()).toEqual({ google: false, email: false });
+    expect((await auth(req("", { action: "register", email: email("blocked") }))).status).toBe(503);
+  }
+  expect(mail.has(email("blocked"))).toBe(false);
+  vi.stubEnv("MERCHANT_ORIGIN", "invalid");
+  expect((await me(req())).status).toBe(503);
 });

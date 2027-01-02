@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { cookieScope } from "@/lib/session";
+import { workspaceAccess } from "@/lib/session";
 import { reviewFields } from "@/lib/hitl/proposal";
 import { notFound } from "next/navigation";
 import {
@@ -37,14 +37,16 @@ export default async function WorkspaceBatchPage(context: {
   const { threadId } = await context.params;
   const pool = getPool();
 
+  const { scope, role } = await workspaceAccess(await cookies());
+  if (!scope) notFound();
   const batchRes = await pool.query(
-    `SELECT id, thread_id, preset_type, store_name, marketplace, file_name,
+    `SELECT id, thread_id, preset_type, store_id, store_name, marketplace, file_name,
             store_context, total_orders, gross_revenue_idr, detected_leakage_idr,
             status, created_at
      FROM settlement_batches
      WHERE thread_id = $1 AND owner_hash = $2
      LIMIT 1`,
-    [threadId, await cookieScope(await cookies())]
+    [threadId, scope]
   );
 
   if (batchRes.rowCount === 0) {
@@ -60,6 +62,7 @@ export default async function WorkspaceBatchPage(context: {
       ? (batchRow.store_context._ingest as {
           headers?: string[];
           raw_rows?: unknown[];
+          manual_photo?: { order_id: string; url: string };
           evidence_images?: Array<{ file_name: string; url: string }>;
           canonical_ready?: boolean;
         })
@@ -70,6 +73,7 @@ export default async function WorkspaceBatchPage(context: {
         headers: Array.isArray(rawIngestSource.headers)
           ? rawIngestSource.headers
           : undefined,
+        manualPhoto: rawIngestSource.manual_photo,
         raw_rows_count: Array.isArray(rawIngestSource.raw_rows)
           ? rawIngestSource.raw_rows.length
           : 0,
@@ -278,6 +282,7 @@ export default async function WorkspaceBatchPage(context: {
     store_name: String(batchRow.store_name),
     marketplace: String(batchRow.marketplace),
     file_name: String(batchRow.file_name),
+    merchantReport: Boolean(batchRow.store_id) && batchRow.preset_type === "custom",
     total_orders: toInt(batchRow.total_orders),
     gross_revenue_idr: grossRevenue,
     detected_leakage_idr: toInt(batchRow.detected_leakage_idr),
@@ -290,6 +295,7 @@ export default async function WorkspaceBatchPage(context: {
 
   return (
     <WorkspaceShell
+      merchantRole={role}
       batch={batchMeta}
       storeContext={storeContext}
       transactions={transactions}

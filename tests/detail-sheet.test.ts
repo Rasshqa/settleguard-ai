@@ -71,3 +71,29 @@ it("requires a bijection and validates mapped values before auditing", async () 
   }
   expect(() => read(Buffer.from(csv() + "\n" + csv().toString().split("\n")[1]))).toThrow();
 });
+
+it("uses the same strict UTF-8 tab parser for text files and pasted tables", async () => {
+  const { merchantTable } = await import("@/lib/upload/merchant-report");
+  const { reportSource, pastedReport } = await import("@/lib/upload/report-source");
+  const text = "\uFEFF" + headers.join("\t") + "\r\n" + record.join("\t");
+  const csv = merchantTable(Buffer.from(text.replaceAll("\t", ",")), undefined, null);
+  for (const file of [new File([text], "test.tsv"), new File([text], "test.txt"), pastedReport(text)]) {
+    const source = reportSource(file, file.name === "tempel.tsv")!;
+    const data = merchantTable(new Uint8Array(await file.arrayBuffer()), undefined, null, source);
+    validateMerchantReport(data, "shopee");
+    expect(data.rows).toEqual(csv.rows);
+    expect(data.provenance).toMatchObject(source);
+  }
+  const parse = (bytes: Buffer) => merchantTable(bytes, undefined, null, { format: "txt", input: "file" });
+  expect(parse(Buffer.from(text.replace("KOPI", '"KOPI\t""A"""'))).rows[0].sku_code).toBe('KOPI\t"A"');
+  for (const bad of [Buffer.from(text.replaceAll("\t", ",")), Buffer.from(text.replace("KOPI", "K\0I")),
+    Buffer.from(text.replace("KOPI", '"unclosed')), Buffer.from(text.replace("shopee\t", "shopee,")),
+    Buffer.concat([Buffer.from(text), Buffer.from([0xff])]), Buffer.from(text, "utf16le"),
+    Buffer.from(headers.join("\t") + "\n" + (record.join("\t") + "\n").repeat(201))]) {
+    expect(() => parse(bad)).toThrow();
+  }
+  expect(() => validateMerchantReport(parse(Buffer.from(text.replace("4000\t", "\t"))), "shopee")).toThrow();
+  expect(reportSource(new File([text], "fake.txt", { type: "application/pdf" }), false)).toBeNull();
+  expect(reportSource(new File([text], "fake.pdf"), false)).toBeNull();
+  expect(reportSource(new File([text], "file.csv"), true)).toBeNull();
+});

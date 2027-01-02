@@ -424,8 +424,8 @@ it("binds a real report to the active store and checks membership before parsing
   }
   expect((await grant("Viewer")).status).toBe(204);
   expect((await stores(req(member, { action: "select", store_id: shop }))).status).toBe(204);
-  const bytes = await sharp({ create: { width: 32, height: 24, channels: 3, background: "red" } }).withMetadata().png().toBuffer();
-  const photo = new File([new Uint8Array(bytes)], "private.png", { type: "image/png" });
+  const photoBytes = await sharp({ create: { width: 32, height: 24, channels: 3, background: "red" } }).withMetadata().png().toBuffer();
+  const photo = new File([new Uint8Array(photoBytes)], "private.png", { type: "image/png" });
   const attach = (cookie: string, files: File[], store = shop, order?: string) =>
     send(cookie, sample, store, origin, false, "0", files, order);
   for (const cookie of ["", member]) expect((await attach(cookie, [photo])).status).toBe(403);
@@ -438,26 +438,74 @@ it("binds a real report to the active store and checks membership before parsing
   }
   expect((await attach(actor, [new File([new Uint8Array(1048577)], "large.png")])).status).toBe(413);
   expect((await send(member, "bad")).status).toBe(403);
+  const { POST: previewBank } = await import("@/app/api/v1/payout-preview/route");
+  const bank = (cookie: string, store = shop, from = origin, size = 0) => {
+    const body = new FormData();
+    const head = "reference\tdate\tamount_idr\ttype\ttransfer\n";
+    body.set("payout", new File([head+"PAY-X\t2026-01-01\t10\tRELEASED\tSINGLE"], "x.tsv"));
+    body.set("bank", new File([size ? "a".repeat(size) : head+"PAY-X\t2026-01-01\t9\tCREDIT\tSINGLE"], "y.txt"));
+    return previewBank(new Request(origin, { method: "POST", body,
+      headers: { cookie, origin: from, "x-store-id": store, "x-real-ip": randomUUID() } }));
+  };
+  for (const cookie of ["", member]) expect((await bank(cookie)).status).toBe(403);
+  expect((await bank(actor, other)).status).toBe(403);
+  expect((await bank(actor, shop, "https://other.example.test")).status).toBe(403);
+  expect((await bank(actor, shop, origin, 2**21+1)).status).toBe(413);
+  expect((await bank(actor, shop, origin, 2**22)).status).toBe(413);
+  const compared = await bank(actor);
+  expect(compared.headers.get("cache-control")).toContain("no-store");
+  expect((await compared.json()).pairs[0].delta).toBe(-1);
+  const tabs = (cookie: string, store = shop, source = origin, text = sample.replaceAll(",", "\t")) => {
+    const body = new FormData();
+    body.set("file", new File([text], "tempel.tsv", { type: "text/tab-separated-values" }));
+    body.set("paste", "1");
+    body.set("marketplace", "shopee");
+    body.set("margin_percent", "15");
+    body.set("ytd_prior_revenue_idr", "0");
+    return upload(new Request(origin + "/api/v1/audits/upload", { method: "POST", body,
+      headers: { cookie, origin: source, "x-store-id": store, "x-real-ip": randomUUID() } }));
+  };
+  for (const cookie of ["", member]) expect((await tabs(cookie)).status).toBe(403);
+  expect((await tabs(actor, other)).status).toBe(403);
+  expect((await tabs(actor, shop, "https://other.example.test")).status).toBe(403);
+  expect((await tabs(actor, shop, origin, sample)).status).toBe(400);
+  expect((await tabs(actor, shop, origin, "x".repeat(2 ** 21 + 1))).status).toBe(413);
   const { ORDER_FIELDS, RELEASE_FIELDS } = await import("@/lib/upload/columns");
-  const pair = (cookie: string, target = shop, from = origin, size = 0) => {
+  const previewIp = randomUUID();
+  const pair = (cookie: string, target = shop, from = origin, size = 0, paid = "1839999", evidence?: File) => {
     const body = new FormData();
     body.set("pair", "1");
+    if (evidence) {
+      body.set("photo", evidence);
+      body.set("photo_order", "SHP-SG-2026-0001");
+    }
     body.set("file", new File([sample], "sales.csv"));
     body.set("column_map", JSON.stringify(ORDER_FIELDS));
-    body.set("release_file", new File([size ? "x".repeat(size) : sample.split("\n").map((line, i) =>
+    body.set("release_file", new File([size ? "x".repeat(size) : sample.replace("1840000", paid).split("\n").map((line, i) =>
       line + (i ? ",RELEASED" : ",release_status")).join("\n")], "paid.csv"));
     body.set("release_column_map", JSON.stringify(RELEASE_FIELDS));
     body.set("marketplace", "shopee");
     body.set("ytd_prior_revenue_idr", "0");
     body.set("margin_percent", "15");
     return upload(new Request(origin + "/api/v1/audits/upload", { method: "POST", body,
-      headers: { cookie, origin: from, "x-store-id": target, "x-real-ip": randomUUID() } }));
+      headers: { cookie, origin: from, "x-store-id": target, "x-real-ip": previewIp } }));
   };
   for (const cookie of ["", member]) expect((await pair(cookie)).status).toBe(403);
   expect((await pair(actor, other)).status).toBe(403);
   expect((await pair(actor, shop, "https://other.example.test")).status).toBe(403);
   expect((await pair(actor, shop, origin, 2 ** 21 + 1)).status).toBe(413);
   expect((await pair(actor, shop, origin, 2 ** 22)).status).toBe(413);
+  const invalidPhoto = new File(["invalid"], "fake.png", {type: "image/png"});
+  expect((await pair(actor, shop, origin, 0, "1839999", invalidPhoto)).status).toBe(400);
+  const preview = await pair(actor, shop, origin, 0, "1839999", photo);
+  expect(preview.status).toBe(200);
+  const { hashClientIp } = await import("@/lib/rate-limit");
+  const usage = await db.query("SELECT request_count FROM rate_limits WHERE ip_hash=$1", [hashClientIp(previewIp)]);
+  expect(Number(usage.rows[0]?.request_count)).toBe(1);
+  expect(preview.headers.get("cache-control")).toContain("no-store");
+  const payload = await preview.json();
+  expect(Object.keys(payload)).toEqual(["reconciliation"]);
+  expect(payload.reconciliation.differences[0]).toMatchObject({ expected: 1840000, payout: 1839999, payoutDelta: -1 });
   const { GET: sampleReport } = await import("@/app/api/v1/reports/sample/route");
   const bytes = await sampleReport(new Request(origin + "/?format=xlsx&seed=1")).arrayBuffer();
   const excel = (cookie: string, sheets: string[], target = shop, from = origin) => {
@@ -479,11 +527,13 @@ it("binds a real report to the active store and checks membership before parsing
   expect((await excel(actor, ["Detail"], other)).status).toBe(403);
   expect((await excel(actor, ["Detail"], shop, "https://other.example.test")).status).toBe(403);
   expect((await db.query("SELECT id FROM settlement_batches WHERE store_id=$1", [shop])).rowCount).toBe(0);
-  expect((await pair(actor)).status).toBe(201);
+  expect((await tabs(actor)).status).toBe(201);
+  expect((await pair(actor, shop, origin, 0, "1840000")).status).toBe(201);
   expect((await excel(actor, ["Detail"])).status).toBe(201);
   expect((await send(actor)).status).toBe(201);
   expect((await grant("Accountant")).status).toBe(204);
   const response = await attach(member, [photo]);
+  expect((await bank(member)).status).toBe(200);
   expect(response.status).toBe(201);
   const { thread_id } = await response.json();
   const ctx = { params: Promise.resolve({ threadId: thread_id }) };

@@ -19,15 +19,26 @@ export function sheetNames(bytes: Uint8Array) {
 }
 
 // Read only the selected sheet. Browser preview and server use the same rules.
-export function reportTable(bytes: Uint8Array, name?: string, minimum: number = CANONICAL_HEADERS.length) {
+export function reportTable(bytes: Uint8Array, name?: string, minimum: number = CANONICAL_HEADERS.length, format = "csv") {
   if (name === undefined) {
     if (bytes.length > MAX_SPREADSHEET_BYTES) throw new SheetError("Maksimal 2 MB.");
-    const csv = Papa.parse<string[]>(new TextDecoder("utf-8", { fatal: true }).decode(bytes), {
+    const tab = format === "tsv" || format === "txt";
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      throw new SheetError("Simpan tabel sebagai UTF-8.");
+    }
+    if (/(?![\t\n\r])\p{Cc}/u.test(text) || (tab && !text.includes("\t"))) {
+      throw new SheetError("Gunakan tabel teks UTF-8. TSV dan TXT wajib dipisahkan tab.");
+    }
+    const csv = Papa.parse<string[]>(text, {
+      delimiter: tab ? "\t" : "",
       skipEmptyLines: true, delimitersToGuess: [",", ";", "\t"],
     });
     const [head, ...data] = csv.data;
     if (!head || csv.errors.length || data.some(row => row.length !== head.length)) {
-      throw new SheetError("Periksa pemisah dan jumlah kolom CSV.");
+      throw new SheetError("Periksa pemisah dan jumlah kolom tabel.");
     }
     return table(head.map(h => h.trim()), data, 1, minimum);
   }

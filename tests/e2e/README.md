@@ -83,21 +83,70 @@ marketplace Indonesia.
   dan pencairan bersih). Kolom logistik tetap diperlukan meski nilainya
   dapat kosong sesuai templat.
 - Pencairan memakai RELEASE_FIELDS (marketplace, ID, SKU, bruto, admin,
-  ongkir, bersih, status). Nilai status harus RELEASED. Bruto harus sesuai
-  pesanan dan bersih harus sama dengan bruto dikurangi admin dan ongkir.
+  ongkir, bersih, status). Nilai status harus RELEASED. Selisih bruto dihitung
+  dari bruto pencairan dikurangi bruto pesanan. Selisih bersih dihitung dari
+  dana bersih dilaporkan dikurangi (bruto pencairan − admin − ongkir).
+  Kedua selisih berdiri sendiri, tanpa saling menghapus antarpesanan.
+  Jika ada selisih, server mengembalikan HTTP 200 berisi reconciliation
+  dengan status NEEDS_VERIFICATION dan baris terkait, tanpa membuat batch
+  atau menjalankan audit biaya, pajak dan margin. Pratinjau sementara
+  hilang saat formulir berubah atau halaman dimuat ulang. Potongan lain
+  mungkin menjelaskan selisih. Pertahankan laporan asli.
 - Dalam satu unggahan, kedua file harus berasal dari toko dan marketplace
   yang sama. Akses dibatasi ke toko aktif. Asal toko dari file eksternal
   tidak dapat dibuktikan otomatis. Tidak ada pencarian lintas batch.
 - ID dan SKU teks harus identik termasuk kapitalisasi dan nol awal. Satu
   baris per ID pada setiap sisi. Pesanan multi-SKU, pencairan bertahap,
-  komponen potongan tambahan dan pasangan tidak lengkap ditolak. Baris
+  status tertunda dan pasangan tidak lengkap ditolak. Baris
   yang hilang dari kedua file sekaligus tidak dapat dideteksi.
 - Form mengirim pair=1, file, column_map, release_file, release_column_map
-  dan sheet_name atau release_sheet_name untuk setiap XLSX. Provenance
+  dan sheet_name atau release_sheet_name untuk setiap XLSX. Untuk batch tanpa selisih, provenance
   internal menyimpan SHA-256, lembar, judul dan pemetaan setiap file serta
   pasangan nomor baris (XLSX fisik, CSV urutan record tanpa baris kosong,
   judul dihitung sebagai 1). File asli kedua tidak disimpan.
 
 Tes Chromium membalik urutan pencairan XLSX untuk tiga pesanan CSV sintetis
-contoh 3. Selisih Rp1 harus ditolak tanpa batch. Setelah diperbaiki, omzet
+contoh 3. Selisih +Rp1 harus tampil tanpa batch. Pada contoh terpisah tanpa selisih, omzet
 Rp310.000, selisih admin Rp6.400 dan retur COD Rp6.003 harus sesuai.
+### Keputusan merchant sampai selesai
+
+Dengan konfigurasi HTTPS lokal di atas, jalankan `node --import tsx tests/e2e/merchant.cjs` memakai NODE_PATH dan CHROMIUM_PATH seperti contoh. Harness memakai dua akun sintetis di sesi browser terpisah. Pada contoh 1, Owner mengubah narasi klaim, melewati simulasi pajak dan menyetujui daftar harga. Viewer hanya membaca. Pada contoh 2, Accountant mengunggah XLSX dan Owner toko yang sama membuka URL laporan serta menyelesaikan tinjauan. Contoh 7 mengulang lewat CSV. Contoh 1 memuat ulang tiap langkah, sementara contoh 2 dan 7 menutup panel tanpa memuat ulang secara manual.
+
+Setiap laporan harus mencapai COMPLETED dengan angka yang sama seperti sebelum tinjauan. Periksa hash dan versi draf dalam permintaan, ketersediaan PDF klaim serta CSV harga, penolakan unduh PDF pajak yang dilewati, dan tombol Cek Keaslian Riwayat. Profil pajak sengaja tidak diisi. Tidak ada pengiriman klaim, pelaporan pajak atau perubahan harga di marketplace.
+### Toko pertama dan simulasi pajak
+
+Gunakan konfigurasi merchant lokal, Playwright, PostgreSQL sekali pakai dan pdftotext. Jalankan `node --import tsx tests/e2e/first-store.cjs`. Akun terverifikasi tanpa keanggotaan membuat toko melalui UI dan otomatis menjadi Owner. Sesudah unggahan CSV contoh 1, pilih profil contoh di langkah kedua lalu Simpan Perubahan. Tes memeriksa PDF, estimasi simulasi Rp850, omzet kumulatif Rp500.170.000 dan verifikasi riwayat. Tidak ada identitas asli, verifikasi pajak atau pengiriman eksternal. Profil contoh tersimpan pada laporan itu saja. Memilih Lewati tidak menerbitkan PDF pajak.
+### Bukti merchant opsional
+
+`merchant.cjs` memasangkan PNG sintetis ke CONTOH-1-2, membuka lampiran dari
+workspace, dan membandingkan hasil dengan perhitungan contoh yang sama.
+Satu foto JPEG/PNG (maksimal 1 MiB, 16 MP) per laporan, batas multipart tetap
+di bawah 4 MiB. Anggota toko yang dapat membuka laporan dapat melihat foto.
+Tutupi data pribadi pada gambar sebelum memilihnya. Server menyimpan salinan
+JPEG hingga 1200 piksel pada sisi terpanjang tanpa metadata asal bersama
+laporan. Lampiran ini untuk pemeriksaan manual, tidak masuk antrean OCR dan
+tidak membuktikan kebenaran transaksi.
+
+### TSV, TXT bertab dan tempel tabel
+
+Di toko aktif, pilih file atau centang **Tempel tabel** untuk setiap sumber
+secara terpisah. Salin sel beserta judul dari spreadsheet. Gunakan UTF-8
+(BOM awal opsional), baris judul pertama, pemisah tab dan tanda kutip ganda
+untuk sel berisi tab. Gandakan tanda kutip di dalam sel. Pertahankan ID
+sebagai teks, tanggal YYYY-MM-DD dan nominal Rupiah bulat. Jangan sertakan
+identitas pribadi. TXT bebas, PDF, MT940 dan ekspor asli marketplace
+Indonesia belum didukung atau diverifikasi.
+
+Pratinjau dan server memakai reportTable dengan delimiter tab tetap untuk
+.tsv dan .txt. MIME yang diterima untuk keduanya adalah text/plain,
+text/tab-separated-values, application/octet-stream atau kosong. Data
+biner dengan karakter kontrol, UTF-8 rusak, jumlah kolom tidak konsisten,
+judul ganda atau angka wajib kosong ditolak. Maksimal 200 transaksi dan
+2 MiB per sumber, seluruh multipart di bawah 4 MiB. Aturan pemetaan,
+pencocokan, peran, Origin dan toko aktif tetap berlaku.
+
+Browser mengirim tabel tempel sebagai file tempel.tsv dengan paste=1
+(atau release_paste=1 untuk pencairan). Penanda asal file/paste dalam
+_ingest.provenance berasal dari klien dan tidak membuktikan keaslian
+dokumen. Tes merchant.cjs memeriksa CSV, XLSX, TSV terpetakan, TXT bertab
+dan pesanan tempel dengan XLSX pencairan, termasuk selisih +Rp1 tanpa batch.

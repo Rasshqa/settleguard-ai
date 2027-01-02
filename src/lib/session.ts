@@ -1,3 +1,4 @@
+import { activeJury, budget, juryOrigin } from "@/lib/demo/jury-session";
 import type { PoolClient } from "pg";
 import { createHash, randomBytes } from "node:crypto";
 import { getPool } from "@/lib/db/pool";
@@ -92,7 +93,12 @@ export function storeScope(id: string) {
 
 export async function workspaceAccess(jar: CookieJar, permission: Permission = "read") {
   const merchant = jar.get(merchantCookie);
-  if (!merchant) return { scope: ownerHash(jar.get(sessionCookie)?.value), role: null };
+  if (!merchant) {
+    const token = jar.get(sessionCookie)?.value;
+    if (!token?.startsWith("jury.")) return {scope: ownerHash(token), role:null};
+    const owner = await activeJury(token);
+    return {scope: owner && await budget("read", owner) ? owner : null, role:null};
+  }
   const actor = await storeActor(ownerHash(merchant.value), permission);
   return { scope: actor ? storeScope(actor.store_id) : null, role: actor?.role ?? null };
 }
@@ -103,5 +109,10 @@ export async function cookieScope(jar: CookieJar, permission: Permission = "read
 
 export async function requestScope(request: Request, permission: Permission = "read") {
   if (request.headers.get("sec-fetch-site") === "cross-site") return null;
-  return cookieScope(browserCookies(request), permission);
+  const jar = browserCookies(request);
+  // EventSource may omit Origin on same-origin GET. Never start the graph via navigation.
+  if (permission === "prepare" && !jar.has(merchantCookie) && jar.get(sessionCookie)?.value.startsWith("jury.")) {
+    if (request.headers.has("origin") ? !juryOrigin(request) : request.headers.get("sec-fetch-site") !== "same-origin") return null;
+  }
+  return cookieScope(jar, permission);
 }

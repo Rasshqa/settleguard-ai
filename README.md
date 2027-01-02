@@ -180,3 +180,21 @@ In accordance with Tech League 2026 originality and transparency rules, core sys
 ## Onboarding tim SettleGuard
 
 Mulai di [START_HERE](docs/team/START_HERE.md), ikuti [setup lokal](CONTRIBUTING.md), lalu periksa [peta tugas](docs/team/TASK_MAP.md) dan [status implementasi](IMPROVEMENT_STATUS.md). [Roadmap](README_IMPROVEMENT.md) menjadi spesifikasi utama. Gunakan database uji lokal dan data sintetis saja untuk demo dan tes.
+
+### Juri tanpa login
+
+1. Dari beranda pilih **Coba Demo** di jendela tanpa sesi merchant. **Coba data contoh** tetap membuka preset cepat. Untuk akun toko gunakan **Masuk** di ruang kerja.
+2. Pilih Normal, Retur COD, atau Selisih pencairan dan CSV, TSV, atau XLSX. Klik **Buat paket**, unduh pesanan dan pencairan, lalu unggah keduanya tanpa perubahan di sesi yang sama. Jangan gunakan data asli. ID pesanan acak. Dua pesanan sintetis, Shopee, omzet sebelumnya Rp0, target margin 20%.
+3. Pada Retur COD, tinjau lalu setujui atau tolak tiga usulan tanpa catatan atau edit. Selisih admin Rp9.600 − Rp4.800 dan retur Rp1.001 + Rp5.000 menghasilkan Rp10.801 dalam simulasi. Setelah persetujuan, buka dokumen dan verifikasi riwayat. Selisih pencairan menunjukkan Rp43.998 dibanding Rp43.999 dan berhenti tanpa membuat audit.
+
+Paket memakai MERCHANT_ORIGIN (origin HTTPS persis di produksi), RATE_LIMIT_SALT, DATABASE_URL dan skema yang sudah dimigrasikan. Cookie demo HttpOnly SameSite Strict menggantikan sesi preset sebelumnya dan sebaliknya. Akses berakhir 15 menit sejak paket pertama tanpa perpanjangan. Ini bukan penghapusan batch atau checkpoint. Hanya pasangan berkas yang diterbitkan server diterima sekali, maksimum 64 KiB per permintaan. Jika respons terputus, buat paket baru. Batas per jam UTC per sesi untuk paket/unggah/keputusan/baca adalah 6/10/24/120, batas global 30 kali masing-masing serta batas IP unggah yang sudah ada. Jalur paket memakai aturan dan draf deterministik. Tidak ada bukti foto atau format ekspor asli.
+
+Uji browser setelah npm run build dengan PostgreSQL loopback disposable bernama *_test, Playwright, CHROMIUM_PATH dan sertifikat lokal QA_CERT serta QA_KEY. Jalankan `node tests/e2e/jury.cjs` pada port 31611. Harness meninggalkan audit sintetis di DB disposable.
+
+#### Kapasitas demo anonim
+
+`SG_GUEST_BATCH_LIMIT` membatasi jumlah batch tanpa toko yang tersimpan di satu database. Default 250 batch adalah batas awal konservatif untuk demo, bukan hasil pengukuran kapasitas server. Gunakan bilangan bulat 1–10000 yang sama di semua proses penulis. Nilai 0, kosong atau tidak valid menutup penerimaan batch anonim baru. Perubahan konfigurasi tidak menghapus data. Semua versi aplikasi yang menulis ke database harus memakai pemeriksaan ini sebelum batas dapat diandalkan.
+
+Paket juri, preset cepat, batch lama tanpa toko dan impor lokal tanpa toko memakai kuota bersama, termasuk sesi kedaluwarsa, gagal atau belum selesai. Saat penuh, pembukaan audit baru ditolak dengan HTTP 503. Pembacaan hasil yang masih diizinkan, pengulangan permintaan idempoten yang sudah berhasil, pratinjau tanpa batch dan unggahan merchant tetap tersedia. Paket yang sudah diajukan tetap sekali pakai. Setelah kapasitas tersedia lagi, buat paket baru.
+
+Transaksi PostgreSQL READ COMMITTED mengunci penerimaan anonim sebelum memeriksa jumlah batch dan menahan kunci sampai commit atau rollback. Merchant bertoko tidak mengambil kunci ini. Pantau `SELECT count(*) FROM settlement_batches WHERE store_id IS NULL` dan ukuran aktual database sebelum menaikkan batas. Batas ini tidak membatasi byte, jumlah checkpoint per thread, sesi atau tabel rate_limits. Retensi, cadangan dan penghapusan masih perlu keputusan manusia. Tidak ada penghapusan otomatis baru.

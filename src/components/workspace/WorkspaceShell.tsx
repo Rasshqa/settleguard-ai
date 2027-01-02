@@ -466,6 +466,14 @@ export function WorkspaceShell({
             </div>
           </section>
 
+          {merchantRole && (
+            <section aria-label="Sumber laporan" className="space-y-1 break-words rounded-2xl bg-white p-5 text-sm text-ink">
+              <h2 className="font-bold">{batch.file_name} · {batch.total_orders} pesanan · {merchantRole}</h2>
+              <p>Omzet sebelum laporan {formatRupiah(storeContext.ytd_prior_revenue_idr)} · Target margin {storeContext.target_margin_bps / 100}%</p>
+              <p>Periksa sumber selisih di Temuan Selisih dan catatan keputusan di Riwayat &amp; Bukti.</p>
+              {!canDecide && <p className="font-semibold">Hanya Owner yang dapat mengambil keputusan. Untuk meminta tinjauan, bagikan tautan halaman ini kepada Owner yang sudah memilih toko yang sama.</p>}
+            </section>
+          )}
           {rawIngest?.manualPhoto && (
             <details className="rounded-2xl bg-white p-5 text-sm">
               <summary className="cursor-pointer break-all font-bold">Bukti unggahan toko · Pesanan {rawIngest.manualPhoto.order_id}</summary>
@@ -564,6 +572,7 @@ export function WorkspaceShell({
 
           <HitlReviewDrawer
             canDecide={canDecide}
+            jury={batch.thread_id.startsWith("sg-jury-")}
             approvals={optimisticApprovals}
             storeContext={storeContext}
             batchStatus={effectiveBatchStatus}

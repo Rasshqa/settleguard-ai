@@ -1,5 +1,9 @@
 "use client";
 
+import { pastedReport, reportSource } from "@/lib/upload/report-source";
+import type { Reconciliation } from "@/lib/upload/paired";
+import ReconciliationPreview from "./ReconciliationPreview";
+import PayoutCheck from "./PayoutCheck";
 import ReportFile from "./ReportFile";
 
 import { useEffect, useState } from "react";
@@ -75,6 +79,7 @@ export default function MerchantReport({ children, methods, googleFailed }: {
 }) {
   const [mode, setMode] = useState<"login" | "register" | "verify">("login");
   const [verified, setVerified] = useState(false);
+  const [preview, setPreview] = useState<Reconciliation>();
   const [stores, setStores] = useState<Store[] | null>(null);
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(true);
@@ -82,6 +87,7 @@ export default function MerchantReport({ children, methods, googleFailed }: {
   const store = stores?.find(item => item.id === selected);
 
   async function run(action: () => Promise<void>) {
+    setPreview(undefined);
     setBusy(true);
     setError("");
     try {
@@ -114,9 +120,16 @@ export default function MerchantReport({ children, methods, googleFailed }: {
   }, []);
 
   async function upload(data: FormData) {
+    for (const prefix of ["", "release_"]) {
+      const text = data.get(prefix + "paste");
+      if (typeof text === "string") {
+        data.set(prefix + "file", pastedReport(text));
+        data.set(prefix + "paste", "1");
+      }
+    }
     const file = data.get("file");
-    if (!(file instanceof File) || !file.size || file.size > 2 * 1024 * 1024 || !/\.(csv|xlsx)$/i.test(file.name)) {
-      throw new Error("Pilih satu file CSV atau XLSX berukuran hingga 2 MB.");
+    if (!(file instanceof File) || !file.size || file.size > 2 * 1024 * 1024 || !reportSource(file, data.has("paste"))) {
+      throw new Error("Pilih satu tabel CSV, XLSX, TSV atau TXT bertab berukuran hingga 2 MB.");
     }
     const res = await fetch("/api/v1/audits/upload", {
       method: "POST", headers: { "X-Store-Id": selected }, body: data,
@@ -127,6 +140,7 @@ export default function MerchantReport({ children, methods, googleFailed }: {
     }
     const result = await res.json();
     if (!res.ok) throw new Error(result.error || "Unggahan gagal.");
+    if (result.reconciliation) return setPreview(result.reconciliation);
     // A full navigation discards workspace data cached for a previous account.
     window.location.assign("/workspace/" + encodeURIComponent(result.thread_id));
   }
@@ -217,6 +231,7 @@ export default function MerchantReport({ children, methods, googleFailed }: {
           <button className={button} disabled={busy}>{busy ? "Membuat toko…" : "Buat toko"}</button>
         </form>
       ) : (
+
         <>
           <label className="block">Pilih toko
             <select className={field + " text-ink"} disabled={busy} value={selected} onChange={event => {
@@ -238,14 +253,16 @@ export default function MerchantReport({ children, methods, googleFailed }: {
           {store && <a className="block font-bold text-lime underline" href={"/workspace/history?store=" + store.id}>Riwayat audit toko</a>}
           {store?.role === "Viewer" ? <p>Viewer hanya dapat melihat laporan. Hubungi Owner atau Accountant untuk mengunggah.</p> :
             store && <div key={selected} className="space-y-5">
+            <PayoutCheck store={selected} />
             <ReportDownloads />
-            <form className="space-y-4" onSubmit={event => {
+            <form onChange={() => setPreview(undefined)} onSubmit={event => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
               void run(() => upload(data));
             }}>
+              <fieldset disabled={busy} className="min-w-0 space-y-4">
               <h3 className="text-lg font-bold">Periksa laporan toko</h3>
-              <p className="text-sm">Satu marketplace dan satu tahun per file. Maksimal 200 transaksi dan 2 MB. Untuk satu file, siapkan 16 kolom sesuai templat di CSV atau satu lembar detail XLSX. Jika namanya berbeda, cocokkan kolom setelah memilih file. Untuk Excel, simpan ID pesanan sebagai teks dan letakkan judul kolom di 16 baris pertama. Isi tanggal YYYY-MM-DD dan HPP total tiap pesanan (cogs_idr) lebih dari nol. Tulis Rupiah bulat tanpa pemisah.</p>
+              <p className="text-sm">Satu marketplace dan satu tahun per file. Maksimal 200 transaksi dan 2 MB. Untuk satu file, siapkan 16 kolom sesuai templat di CSV, TSV, TXT bertab (UTF-8) atau satu lembar detail XLSX. Jika namanya berbeda, cocokkan kolom setelah memilih file. Untuk Excel, simpan ID pesanan sebagai teks dan letakkan judul kolom di 16 baris pertama. Isi tanggal YYYY-MM-DD dan HPP total tiap pesanan (cogs_idr) lebih dari nol. Tulis Rupiah bulat tanpa pemisah.</p>
               <label className="block">Marketplace
                 <select name="marketplace" required defaultValue="" className={field + " text-ink"}>
                   <option disabled value="">Pilih sumber laporan</option>
@@ -262,8 +279,12 @@ export default function MerchantReport({ children, methods, googleFailed }: {
                 <input name="margin_percent" type="number" min="1" max="95" required className={field + " text-ink"} />
               </label>
               <p className="text-sm">Hasil pajak dan margin adalah simulasi berdasarkan data yang Anda isi. Profil pajak belum diverifikasi. Jangan masukkan identitas pribadi.</p>
+              <ManualPhoto />
               <ReportFile busy={busy} />
-            </form></div>}
+              </fieldset>
+            </form>
+            {preview && <ReconciliationPreview report={preview} />}
+            </div>}
         </>
       )}
       {error && <p role="alert" className="rounded-xl bg-danger-soft p-3 text-ink">{error}</p>}

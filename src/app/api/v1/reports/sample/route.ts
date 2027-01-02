@@ -36,7 +36,14 @@ export function GET(request: Request) {
     });
   }
   const book = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), "Laporan");
+  if (raw) {
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+      ["Ringkasan", "Jumlah pesanan"], ["Semua pesanan", rows.length - 1],
+    ]), "Summary");
+    rows[1][headers.indexOf("order_id")] = "00012345678901234567" + raw;
+    rows.unshift(["Contoh transaksi sintetis"], ["Periode", "Januari 2026"], []);
+  }
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), "Detail");
   return new Response(XLSX.write(book, { type: "buffer", bookType: "xlsx" }), {
     headers: { ...attachment, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
   });

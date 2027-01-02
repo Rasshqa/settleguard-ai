@@ -12,8 +12,8 @@ import type {
   TransactionMarketplace,
 } from "@/lib/domain/types";
 
-export const MAX_UPLOAD_ROWS = 200;
-export const MAX_SPREADSHEET_BYTES = 2 * 1024 * 1024; // 2 MB
+import { detailSheet, MAX_UPLOAD_ROWS, MAX_SPREADSHEET_BYTES, SheetError } from "./detail-sheet";
+export { MAX_UPLOAD_ROWS, MAX_SPREADSHEET_BYTES };
 export const MAX_TOTAL_REQUEST_BYTES = 4 * 1024 * 1024; // 4 MB
 export const MAX_EVIDENCE_IMAGES = 3;
 
@@ -46,7 +46,8 @@ export interface ParsedSpreadsheet {
 
 export function parseSpreadsheetBuffer(
   fileName: string,
-  buffer: Buffer
+  buffer: Buffer,
+  sheetName?: string
 ): ParsedSpreadsheet {
   if (buffer.byteLength > MAX_SPREADSHEET_BYTES) {
     throw new UploadValidationError(
@@ -80,6 +81,13 @@ export function parseSpreadsheetBuffer(
     rows = parsed.data.filter((row) =>
       Object.values(row).some((val) => String(val ?? "").trim() !== "")
     );
+  } else if (sheetName !== undefined) {
+    try {
+      ({ headers, rows } = detailSheet(buffer, sheetName));
+    } catch (error) {
+      if (error instanceof SheetError) throw new UploadValidationError(error.message);
+      throw error;
+    }
   } else {
     if (!buffer.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4]))) {
       throw new UploadValidationError("Format XLSX tidak valid.");

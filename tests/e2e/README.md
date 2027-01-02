@@ -49,13 +49,55 @@ Ekspektasi di bawah dihitung manual dari tiga pesanan tiap file. Pesanan pertama
 | 2 | 290000 | 4550 | 6002 | 10552 | 950 |
 | 7 | 390000 | 9600 | 6007 | 15607 | 1450 |
 
-### Bukti merchant opsional
+### Pilih detail transaksi Excel
 
-`merchant.cjs` memasangkan PNG sintetis ke CONTOH-1-2, membuka lampiran dari
-workspace, dan membandingkan hasil dengan perhitungan contoh yang sama.
-Satu foto JPEG/PNG (maksimal 1 MiB, 16 MP) per laporan, batas multipart tetap
-di bawah 4 MiB. Anggota toko yang dapat membuka laporan dapat melihat foto.
-Tutupi data pribadi pada gambar sebelum memilihnya. Server menyimpan salinan
-JPEG hingga 1200 piksel pada sisi terpanjang tanpa metadata asal bersama
-laporan. Lampiran ini untuk pemeriksaan manual, tidak masuk antrean OCR dan
-tidak membuktikan kebenaran transaksi.
+Contoh XLSX sintetis nomor 2 memiliki lembar Summary dan Detail. Unduh lalu pilih file. Tombol unggah belum aktif sebelum lembar dipilih. Pilih Summary untuk melihat penolakan, kemudian Detail untuk memeriksa judul di baris 4, tiga transaksi dan ID teks 000123456789012345672. Gunakan konteks contoh nomor 2 di atas. Hanya tiga transaksi itu yang masuk ke audit. Pratinjau membaca file di browser dan server memeriksa ulang pilihan bernama sheet_name saat menerima multipart.
+
+Gunakan satu tabel dengan judul lengkap sesuai templat di 16 baris pertama. Baris pengantar boleh memuat paling banyak dua isian per baris. Simpan ID pesanan sebagai teks. Pisahkan ringkasan, hapus subtotal dan jangan gabungkan beberapa tabel dalam satu lembar. Batas tetap 200 baris setelah judul, 2 MB per file dan permintaan di bawah 4 MB. CSV berawalan BOM dengan pemisah tab diuji memakai ekstensi .csv. Belum ada verifikasi ekspor asli Shopee atau TikTok Shop Indonesia.
+
+### Pemetaan kolom merchant
+
+`merchant.cjs` membalik urutan kolom CSV dan XLSX sintetis, mengganti tiga
+judul, memeriksa saran Indonesia/Inggris dan memilih “Nilai Dagang” secara
+manual. Pratinjau tidak membuat batch. Tes memeriksa sumber kolom di
+`_ingest.provenance`, ID teks panjang dan hasil hitung independen.
+
+CSV UTF-8 memakai judul di baris pertama. XLSX memakai satu lembar detail
+dan aturan judul #46. Semua 16 kolom templat harus tersedia. Nama baku
+dipertahankan, saran alias lain harus diperiksa sebelum mengirim. Kolom
+tambahan diabaikan. API menerima `column_map` sebagai array JSON berisi
+judul asli dalam urutan CANONICAL_HEADERS. Server membaca ulang file dan
+memeriksa pilihan serta nilai. Pemetaan tidak mengubah format tanggal,
+satuan, kode marketplace atau tanda nominal. Nama kolom saja tidak dapat
+membuktikan makna angka. Belum ada verifikasi ekspor asli marketplace Indonesia.
+
+### Pesanan dan pencairan terpisah
+
+Centang mode dua laporan pada toko aktif. Pilih CSV atau satu lembar detail
+XLSX per sumber, cocokkan judul dan periksa contoh baris sebelum menyetujui
+kedua pemetaan. Masing-masing maksimal 200 transaksi dan 2 MiB. Seluruh
+multipart harus di bawah 4 MiB. Mode ini belum diuji dengan ekspor asli
+marketplace Indonesia.
+
+- Pesanan memakai ORDER_FIELDS (13 kolom templat selain biaya admin, ongkir
+  dan pencairan bersih). Kolom logistik tetap diperlukan meski nilainya
+  dapat kosong sesuai templat.
+- Pencairan memakai RELEASE_FIELDS (marketplace, ID, SKU, bruto, admin,
+  ongkir, bersih, status). Nilai status harus RELEASED. Bruto harus sesuai
+  pesanan dan bersih harus sama dengan bruto dikurangi admin dan ongkir.
+- Dalam satu unggahan, kedua file harus berasal dari toko dan marketplace
+  yang sama. Akses dibatasi ke toko aktif. Asal toko dari file eksternal
+  tidak dapat dibuktikan otomatis. Tidak ada pencarian lintas batch.
+- ID dan SKU teks harus identik termasuk kapitalisasi dan nol awal. Satu
+  baris per ID pada setiap sisi. Pesanan multi-SKU, pencairan bertahap,
+  komponen potongan tambahan dan pasangan tidak lengkap ditolak. Baris
+  yang hilang dari kedua file sekaligus tidak dapat dideteksi.
+- Form mengirim pair=1, file, column_map, release_file, release_column_map
+  dan sheet_name atau release_sheet_name untuk setiap XLSX. Provenance
+  internal menyimpan SHA-256, lembar, judul dan pemetaan setiap file serta
+  pasangan nomor baris (XLSX fisik, CSV urutan record tanpa baris kosong,
+  judul dihitung sebagai 1). File asli kedua tidak disimpan.
+
+Tes Chromium membalik urutan pencairan XLSX untuk tiga pesanan CSV sintetis
+contoh 3. Selisih Rp1 harus ditolak tanpa batch. Setelah diperbaiki, omzet
+Rp310.000, selisih admin Rp6.400 dan retur COD Rp6.003 harus sesuai.

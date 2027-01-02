@@ -1,5 +1,7 @@
 "use client";
 
+import ReportFile from "./ReportFile";
+
 import { useEffect, useState } from "react";
 
 type Store = { id: string; name: string; role: "Owner" | "Accountant" | "Viewer" };
@@ -213,7 +215,7 @@ export default function MerchantReport({ children }: { children: React.ReactNode
               void run(() => upload(data));
             }}>
               <h3 className="text-lg font-bold">Periksa laporan toko</h3>
-              <p className="text-sm">Satu marketplace dan satu tahun per file. Maksimal 200 transaksi dan 2 MB. Gunakan kolom templat di CSV atau lembar pertama XLSX. Isi tanggal YYYY-MM-DD dan HPP total tiap pesanan (cogs_idr) lebih dari nol. Tulis Rupiah bulat tanpa pemisah.</p>
+              <p className="text-sm">Satu marketplace dan satu tahun per file. Maksimal 200 transaksi dan 2 MB. Untuk satu file, siapkan 16 kolom sesuai templat di CSV atau satu lembar detail XLSX. Jika namanya berbeda, cocokkan kolom setelah memilih file. Untuk Excel, simpan ID pesanan sebagai teks dan letakkan judul kolom di 16 baris pertama. Isi tanggal YYYY-MM-DD dan HPP total tiap pesanan (cogs_idr) lebih dari nol. Tulis Rupiah bulat tanpa pemisah.</p>
               <label className="block">Marketplace
                 <select name="marketplace" required defaultValue="" className={field + " text-ink"}>
                   <option disabled value="">Pilih sumber laporan</option>
@@ -230,9 +232,7 @@ export default function MerchantReport({ children }: { children: React.ReactNode
                 <input name="margin_percent" type="number" min="1" max="95" required className={field + " text-ink"} />
               </label>
               <p className="text-sm">Hasil pajak dan margin adalah simulasi berdasarkan data yang Anda isi. Profil pajak belum diverifikasi. Jangan masukkan identitas pribadi.</p>
-              <ManualPhoto />
-              <label className="block">File laporan<input className={field + " text-ink"} type="file" required name="file" accept=".csv,.xlsx" disabled={busy} /></label>
-              <button className={button} disabled={busy}>{busy ? "Mengunggah…" : "Unggah dan periksa"}</button>
+              <ReportFile busy={busy} />
             </form></div>}
         </>
       )}

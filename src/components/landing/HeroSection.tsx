@@ -32,6 +32,7 @@ export function HeroSection() {
             Cek potongan biaya admin, ongkir retur, dan margin produk dari laporan penjualan Shopee dan TikTok Shop.
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-7 lg:mt-9">
+            <a className="launch-demo px-5 text-sm lg:px-7 lg:text-base" href="/demo">Coba Demo</a>
             <DemoLaunchButton
               label="Coba data contoh"
               loadingLabel="Memuat..."

@@ -180,3 +180,13 @@ In accordance with Tech League 2026 originality and transparency rules, core sys
 ## Onboarding tim SettleGuard
 
 Mulai di [START_HERE](docs/team/START_HERE.md), ikuti [setup lokal](CONTRIBUTING.md), lalu periksa [peta tugas](docs/team/TASK_MAP.md) dan [status implementasi](IMPROVEMENT_STATUS.md). [Roadmap](README_IMPROVEMENT.md) menjadi spesifikasi utama. Gunakan database uji lokal dan data sintetis saja untuk demo dan tes.
+
+### Juri tanpa login
+
+1. Dari beranda pilih **Coba Demo** di jendela tanpa sesi merchant. **Coba data contoh** tetap membuka preset cepat. Untuk akun toko gunakan **Masuk** di ruang kerja.
+2. Pilih Normal, Retur COD, atau Selisih pencairan dan CSV, TSV, atau XLSX. Klik **Buat paket**, unduh pesanan dan pencairan, lalu unggah keduanya tanpa perubahan di sesi yang sama. Jangan gunakan data asli. ID pesanan acak. Dua pesanan sintetis, Shopee, omzet sebelumnya Rp0, target margin 20%.
+3. Pada Retur COD, tinjau lalu setujui atau tolak tiga usulan tanpa catatan atau edit. Selisih admin Rp9.600 − Rp4.800 dan retur Rp1.001 + Rp5.000 menghasilkan Rp10.801 dalam simulasi. Setelah persetujuan, buka dokumen dan verifikasi riwayat. Selisih pencairan menunjukkan Rp43.998 dibanding Rp43.999 dan berhenti tanpa membuat audit.
+
+Paket memakai MERCHANT_ORIGIN (origin HTTPS persis di produksi), RATE_LIMIT_SALT, DATABASE_URL dan skema yang sudah dimigrasikan. Cookie demo HttpOnly SameSite Strict menggantikan sesi preset sebelumnya dan sebaliknya. Akses berakhir 15 menit sejak paket pertama tanpa perpanjangan. Ini bukan penghapusan batch atau checkpoint. Hanya pasangan berkas yang diterbitkan server diterima sekali, maksimum 64 KiB per permintaan. Jika respons terputus, buat paket baru. Batas per jam UTC per sesi untuk paket/unggah/keputusan/baca adalah 6/10/24/120, batas global 30 kali masing-masing serta batas IP unggah yang sudah ada. Jalur paket memakai aturan dan draf deterministik. Tidak ada bukti foto atau format ekspor asli.
+
+Uji browser setelah npm run build dengan PostgreSQL loopback disposable bernama *_test, Playwright, CHROMIUM_PATH dan sertifikat lokal QA_CERT serta QA_KEY. Jalankan `node tests/e2e/jury.cjs` pada port 31611. Harness meninggalkan audit sintetis di DB disposable.

@@ -1,5 +1,6 @@
 import { boundedBody } from "@/lib/upload/body";
-import { requestOwner, sessionHash, browserCookies, merchantCookie } from "@/lib/session";
+import { activeJury, budget, juryOrigin } from "@/lib/demo/jury-session";
+import { sessionCookie, requestOwner, sessionHash, browserCookies, merchantCookie } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -70,9 +71,18 @@ export async function POST(
     if (merchant && (!process.env.MERCHANT_ORIGIN || request.headers.get("origin") !== process.env.MERCHANT_ORIGIN)) {
       return NextResponse.json({ error: "Asal permintaan tidak valid." }, { status: 403 });
     }
+    const token = browserCookies(request).get(sessionCookie)?.value;
+    let owner = merchant ? null : requestOwner(request);
+    if (!merchant && token?.startsWith("jury.")) {
+      owner = await activeJury(token);
+      if (!owner || !juryOrigin(request) || parsed.data.edited_payload || parsed.data.reviewer_note ||
+          !/^[a-zA-Z0-9_-]{1,100}$/.test(idempotencyKey))
+        return NextResponse.json({error:"Demo hanya menerima persetujuan atau penolakan tanpa catatan."}, {status:403});
+      if (!await budget("review", owner)) return new Response(null, {status:429});
+    }
     const result = await resolveHitlGate({
       approvalId,
-      owner: merchant ? null : requestOwner(request),
+      owner,
       merchantSession: merchant ? sessionHash(request) : undefined,
       revisionHash: parsed.data.revision_hash,
       proposalHash: parsed.data.proposal_hash,

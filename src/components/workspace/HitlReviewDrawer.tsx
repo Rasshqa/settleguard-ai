@@ -39,6 +39,7 @@ import {
 } from "@/lib/rules/audit-rules";
 
 export interface HitlReviewDrawerProps {
+  jury?: boolean;
   approvals: HitlApproval[];
   storeContext: StoreContext;
   batchStatus: BatchStatus;
@@ -253,6 +254,7 @@ function getInitialSkuPrices(
 }
 
 export function HitlReviewDrawer({
+  jury = false,
   approvals,
   storeContext,
   batchStatus,
@@ -1010,7 +1012,7 @@ export function HitlReviewDrawer({
                         rows={8}
                         value={narrative}
                         onChange={(e) => setNarrative(e.target.value)}
-                        readOnly={!canActOnGate}
+                        readOnly={jury || !canActOnGate}
                         className={`w-full rounded-2xl border p-3.5 text-sm leading-relaxed text-ink focus:outline-none focus:ring-2 focus:ring-charcoal ${
                           canActOnGate
                             ? "border-charcoal/45 bg-white"
@@ -1083,7 +1085,7 @@ export function HitlReviewDrawer({
                                 store_name: e.target.value,
                               }))
                             }
-                            readOnly={!canActOnGate}
+                            readOnly={jury || !canActOnGate}
                             className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
                           />
                         </div>
@@ -1104,7 +1106,7 @@ export function HitlReviewDrawer({
                                 fictional_npwp: e.target.value,
                               }))
                             }
-                            readOnly={!canActOnGate}
+                            readOnly={jury || !canActOnGate}
                             className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3 font-mono text-xs text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
                           />
                         </div>
@@ -1125,7 +1127,7 @@ export function HitlReviewDrawer({
                                 owner_name: e.target.value,
                               }))
                             }
-                            readOnly={!canActOnGate}
+                            readOnly={jury || !canActOnGate}
                             className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
                           />
                         </div>
@@ -1146,7 +1148,7 @@ export function HitlReviewDrawer({
                                 address: e.target.value,
                               }))
                             }
-                            readOnly={!canActOnGate}
+                            readOnly={jury || !canActOnGate}
                             className="min-h-[44px] w-full rounded-xl border border-charcoal/45 bg-white px-3 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
                           />
                         </div>
@@ -1165,7 +1167,7 @@ export function HitlReviewDrawer({
                         rows={6}
                         value={narrative}
                         onChange={(e) => setNarrative(e.target.value)}
-                        readOnly={!canActOnGate}
+                        readOnly={jury || !canActOnGate}
                         className={`w-full rounded-2xl border p-3.5 text-sm leading-relaxed text-ink focus:outline-none focus:ring-2 focus:ring-charcoal ${
                           canActOnGate
                             ? "border-charcoal/45 bg-white"
@@ -1329,7 +1331,7 @@ export function HitlReviewDrawer({
                                     min={1}
                                     step={500}
                                     value={rawInput}
-                                    readOnly={!canActOnGate}
+                                    readOnly={jury || !canActOnGate}
                                     onChange={(e) =>
                                       setSkuPriceInputs((prev) => ({
                                         ...prev,
@@ -1369,7 +1371,7 @@ export function HitlReviewDrawer({
                   </div>
                 )}
 
-                <div className="space-y-1.5">
+                {jury ? <p>Demo sintetis • Setujui atau tolak tanpa mengubah data.</p> : <div className="space-y-1.5">
                   <label
                     htmlFor="hitl-reviewer-note"
                     className="text-xs font-bold text-ink"
@@ -1382,11 +1384,11 @@ export function HitlReviewDrawer({
                     maxLength={1000}
                     value={reviewerNote}
                     onChange={(e) => setReviewerNote(e.target.value)}
-                    readOnly={!canActOnGate}
+                    readOnly={jury || !canActOnGate}
                     placeholder="Contoh: Sudah dicek dengan resi dan faktur toko."
                     className="w-full rounded-2xl border border-charcoal/45 bg-white p-3 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-charcoal"
                   />
-                </div>
+                </div>}
 
                 {activeApproval.decision === "EDITED" &&
                   activeDiffEntries.length > 0 && (
@@ -1444,7 +1446,7 @@ export function HitlReviewDrawer({
                       )}
                       Setujui
                     </button>
-                    <button
+                    {!jury && <button
                       type="button"
                       disabled={Boolean(submittingDecision)}
                       onClick={() => handleResolve("EDITED")}
@@ -1459,7 +1461,7 @@ export function HitlReviewDrawer({
                         <Edit3 className="h-4 w-4" aria-hidden="true" />
                       )}
                       Simpan Perubahan
-                    </button>
+                    </button>}
                     <button
                       type="button"
                       disabled={Boolean(submittingDecision)}

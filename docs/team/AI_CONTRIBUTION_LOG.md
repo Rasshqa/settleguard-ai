@@ -10,12 +10,13 @@ Astra membatasi informasi prompt dan memeriksa kesesuaian resi Vision. Dua regre
 
 | Issue | Manusia penanggung jawab | Bantuan AI | Bukti | Review manusia |
 |---|---|---|---|---|
-| #4 | Fagian | Hermes Agent menjalankan pengujian Playwright headless dua ukuran, pengumpulan metrik DOM/A11y, verifikasi 2D Lite & keyboard, dan penyusunan laporan baseline F01 (termasuk revisi review: matriks reduced-motion 1280 px, provenance bukti, dan run ulang di `2808c29`). | [Laporan Baseline QA](qa/F01-BASELINE-REPORT.md) · [Artefak run](qa/f01/README.md) | Menunggu review ulang |
+| #13 | Rashqa | Rashqa meminta diagnostik upload untuk freeze. Codex menulis klasifikasi error, ID korelasi dan tes route. | 11 tes gagal sebelum patch. 136/136 tes lulus setelahnya. HTTP lokal dengan kolom hilang menghasilkan 500 dan SQLSTATE 42703 di log. Setelah pemulihan, upload 201, retry 200 dan batas 429 teruji. | Menunggu penjelasan dan review manusia |
 | #26 | Rashqa | Astra memperbarui dependensi, menguji checkpoint lintas versi dan memeriksa hasil audit | [Bukti dan batasan](DEPENDENCIES.md) | Belum tercatat |
 | #13 | Rashqa | Atas arahan Rashqa untuk melanjutkan lintas peran, Astra memperbarui paket SheetJS, memeriksa aturan dan menjalankan QA browser untuk kandidat freeze. Lihat [hasil, kegagalan awal dan batas pengujian](FREEZE.md). Bukti tersebut mendukung #7 dan #12. Tidak ada klaim bahwa Arsa atau Fagian telah memeriksa atau menyetujui hasil ini. Review manusia masih menunggu. | [Pra-freeze](FREEZE.md) | Belum tercatat |
 | #13 | Rashqa | Rashqa meminta pemeriksaan baca-saja setelah insiden upload. Codex menyusun kontrak skema, CLI, langkah Verify, tes regresi dan panduan operator. | [Uji lokal](DB_PREFLIGHT.md#reproduksi-lokal) dengan 17 batch sintetis. Preflight keluar 1 pada skema lama dan 0 setelah migrasi. | Cakupan pemeriksaan dan keputusan rilis menunggu tinjauan manusia. |
 | #1 | Rashqa | Astra/Codex menginventarisasi baseline, menyusun spesifikasi, issue, panduan dan CI | [Laporan](../../IMPROVEMENT_REPORT.md) | Belum tercatat |
 | #2 | Rashqa | Astra/Codex mengadaptasi isolasi sesi lokal, membatasi preset dan menulis tes API | SSR dua sesi. Tes rotasi cookie gagal sebelum patch, lalu 5/5 tes isolasi lulus. Cleanup HITL dibatasi ke ID fixture. | Menunggu review |
+| #13 | Rashqa | Rashqa memprioritaskan freeze. Codex memperbarui runner Chromium agar menekan tombol demo dan memeriksa batch dalam sesi yang sama. Kontrol 429 terdeteksi dan tiga alur sintetis lulus. | [Uji setelah #39](FREEZE.md#uji-ulang-setelah-39) | Menunggu review dan penjelasan manusia |
 | #15 | Rashqa | Codex menyusun migrasi, kontrak retry per sesi, route dan tes PostgreSQL | Tiga regresi direproduksi sebelum patch. Kelima tes awal lulus setelah patch. | Menunggu review |
 
 Astra menambahkan pemeriksaan database sebelum Vitest memuat suite dan uji negatif pada CI. Review manusia masih menunggu.

@@ -30,8 +30,8 @@ Snapshot Phase 0. Bukti lokal mencakup pekerjaan yang belum digabung. DONE lokal
 | 8.3 | IN_PROGRESS | Fallback lokal, simulasi outage #6 dan #15 |
 | 8.4 | IN_PROGRESS | Verify #1, dependensi [#26](docs/team/DEPENDENCIES.md), [preflight baca-saja #13](docs/team/DB_PREFLIGHT.md) dan regresi tests/db-preflight.test.ts. Review target akhir menunggu #7 dan #12. |
 | 8.5 | DONE | Demo sintetis lokal, CSV dan unduhan. Bukti juri tambahan #12 |
-| 9.1 | IN_PROGRESS | Error API, standarisasi #9 |
-| 9.2 | IN_PROGRESS | run_id lokal, korelasi event #9 |
+| 9.1 | IN_PROGRESS | Error API #9. [Upload](src/app/api/v1/audits/upload/route.ts) #13 membatasi log 500 ke kategori, ID dan SQLSTATE yang dikenal. [Tes sintetis](tests/upload-diagnostics.test.ts) mencakup skema, koneksi, timeout dan kode asing. |
+| 9.2 | IN_PROGRESS | run_id lokal, korelasi event #9. Header X-Correlation-ID menghubungkan respons 500 upload dengan log server #13. Korelasi lintas tahap masih terbuka. |
 | 9.3 | IN_PROGRESS | .env.example dan CI lokal tanpa provider. Batas publik #2 |
 | 9.4 | IN_PROGRESS | Referensi batch dan rule, provenance #6 dan #8 |
 | 10–11 | IN_PROGRESS | Urutan TASK_MAP dan keputusan freeze #13 |
@@ -40,4 +40,4 @@ Snapshot Phase 0. Bukti lokal mencakup pekerjaan yang belum digabung. DONE lokal
 
 ## Pemeriksaan pra-freeze #13
 
-Bukti terbaru berada di [keputusan pra-freeze](docs/team/FREEZE.md). Implementasi #5 dan #9 sudah diajukan sebagai PR bertumpuk. Status BLOCKED pada peta awal tetap berlaku untuk integrasi yang menunggu dependency. Temuan dependensi yang tersisa pada #26 ditangani dalam kandidat #13. Tidak ada perubahan ke main atau persetujuan rilis.
+[Uji ulang setelah #39](docs/team/FREEZE.md#uji-ulang-setelah-39) mencakup tiga alur dari tombol demo sampai verifikasi rantai audit melalui [runner Chromium](tests/e2e/README.md). Keputusan rilis BLOCKED sampai #7 dan #12 diterima, integrasi akhir diuji ulang dan Rashqa memberi persetujuan.

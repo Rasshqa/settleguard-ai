@@ -183,6 +183,34 @@ function uploadFingerprint(input: unknown) {
   return crypto.createHash("sha256").update(canonicalJson(input)).digest("hex");
 }
 
+function uploadFailure(error: unknown) {
+  // Emit only known codes. Even a five-character code can contain user data.
+  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  switch (code) {
+    case "42703": // undefined column
+    case "42P01": // undefined table
+    case "42P10": // missing ON CONFLICT index
+      return { category: "db_schema", sqlstate: code };
+    case "08001":
+    case "08006":
+      return { category: "db_connection", sqlstate: code };
+    case "ECONNREFUSED":
+    case "ECONNRESET":
+    case "ENOTFOUND":
+      return { category: "db_connection" };
+    case "ETIMEDOUT":
+      return { category: "db_timeout" };
+  }
+  // pg-pool emits plain Errors for both queue and connection timeouts.
+  if (error instanceof Error && (
+    error.message === "timeout exceeded when trying to connect" ||
+    error.message === "Connection terminated due to connection timeout"
+  )) {
+    return { category: "db_timeout" };
+  }
+  return { category: "unknown" };
+}
+
 export async function POST(request: Request) {
   try {
     let key = request.headers.get("Idempotency-Key");
@@ -757,10 +785,14 @@ export async function POST(request: Request) {
         { status: error.statusCode }
       );
     }
-    console.error("[POST /api/v1/audits/upload] Unexpected error:");
+    const correlationId = crypto.randomUUID();
+    console.error("[POST /api/v1/audits/upload]", {
+      correlation_id: correlationId,
+      ...uploadFailure(error),
+    });
     return NextResponse.json(
       { error: "Terjadi kesalahan internal saat memproses unggahan." },
-      { status: 500 }
+      { status: 500, headers: { "X-Correlation-ID": correlationId } }
     );
   }
 }

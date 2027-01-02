@@ -71,7 +71,7 @@ export function parseSpreadsheetBuffer(
       skipEmptyLines: true,
       transformHeader: (h) => h.trim(),
     });
-    if (parsed.errors.length > 0 && parsed.data.length === 0) {
+    if (parsed.errors.length > 0) {
       throw new UploadValidationError(
         `Gagal membaca file CSV: ${parsed.errors[0]?.message ?? "format tidak valid"}`
       );
@@ -81,12 +81,19 @@ export function parseSpreadsheetBuffer(
       Object.values(row).some((val) => String(val ?? "").trim() !== "")
     );
   } else {
-    const workbook = XLSX.read(buffer, { type: "buffer" });
+    if (!buffer.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4]))) {
+      throw new UploadValidationError("Format XLSX tidak valid.");
+    }
+    const workbook = XLSX.read(buffer, { type: "buffer", sheets: 0, sheetRows: MAX_UPLOAD_ROWS + 2 });
     const firstSheetName = workbook.SheetNames[0];
     if (!firstSheetName) {
       throw new UploadValidationError("File Excel tidak memiliki sheet.");
     }
     const sheet = workbook.Sheets[firstSheetName];
+    const range = XLSX.utils.decode_range(sheet["!fullref"] ?? sheet["!ref"] ?? "A1");
+    if (range.e.r > MAX_UPLOAD_ROWS || range.e.c >= 128) {
+      throw new UploadValidationError("Maksimal 200 baris transaksi dan 128 kolom.");
+    }
     const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
       header: 1,
       defval: "",
@@ -98,8 +105,8 @@ export function parseSpreadsheetBuffer(
       );
     }
     headers = (matrix[0] ?? [])
-      .map((cell) => String(cell ?? "").trim())
-      .filter(Boolean);
+      .map((cell) => String(cell ?? "").trim());
+    if (headers.some(name => !name)) throw new UploadValidationError("Nama kolom tidak boleh kosong.");
     rows = matrix
       .slice(1)
       .map((rowArr) => {

@@ -59,6 +59,7 @@ export interface WorkspaceBatchMeta {
 
 export interface WorkspaceRawIngestMeta {
   headers?: string[];
+  manualPhoto?: { order_id: string; url: string };
   raw_rows_count: number;
   evidence_images_count: number;
   canonical_ready: boolean;
@@ -129,6 +130,7 @@ export function WorkspaceShell({
   deterministicSummary,
   hitlApprovals,
   skuPriceUpdates,
+  rawIngest,
 }: WorkspaceShellProps) {
   // A refreshed report can contain a pending approval before the drawer is interactive.
   const [reviewReady, setReviewReady] = useState(false);
@@ -456,6 +458,15 @@ export function WorkspaceShell({
               />
             </div>
           </section>
+
+          {rawIngest?.manualPhoto && (
+            <details className="rounded-2xl bg-white p-5 text-sm">
+              <summary className="cursor-pointer break-all font-bold">Bukti unggahan toko · Pesanan {rawIngest.manualPhoto.order_id}</summary>
+              <p className="my-3">Untuk tinjauan manual. Foto belum diverifikasi dan tidak memengaruhi angka audit.</p>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className="max-h-96 max-w-full" src={rawIngest.manualPhoto.url} alt="Bukti ongkir atau retur dari toko" />
+            </details>
+          )}
 
           <section
             aria-label="Progres peninjauan"

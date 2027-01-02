@@ -4,8 +4,8 @@ import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 import { origin } from "@/lib/merchant/http";
 import { boundedBody } from "@/lib/upload/body";
-import { manualPhoto } from "@/lib/upload/manual-photo";
-import { merchantInputs, validateMerchantReport } from "@/lib/upload/merchant-report";
+import { pairedTable } from "@/lib/upload/paired";
+import { merchantTable, merchantInputs, validateMerchantReport } from "@/lib/upload/merchant-report";
 import { allowsLocalImport } from "@/lib/upload/local-import";
 import { canonicalJson } from "@/lib/hitl/canonical";
 import { appendAuditChainLog } from "@/lib/audit/hash-chain";
@@ -201,7 +201,7 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             error:
-              "Total ukuran permintaan melebihi batas 4 MB. Kompres foto bukti terlebih dahulu.",
+              "Total ukuran permintaan melebihi batas 4 MB. Kurangi ukuran file yang diunggah.",
           },
           { status: 413 }
         );
@@ -510,6 +510,7 @@ export async function POST(request: Request) {
       if (!body) throw new UploadValidationError("Permintaan terlalu besar.", 413);
       const formData = await body.formData().catch(() => null);
       if (!formData) throw new UploadValidationError("Formulir tidak dapat dibaca.");
+      if (!report && (formData.has("pair") || formData.has("release_file"))) return denied();
       const inputs = report ? merchantInputs(formData) : null;
       const fileEntry = formData.get("file");
       if (!(fileEntry instanceof File)) {
@@ -556,13 +557,15 @@ export async function POST(request: Request) {
       const fileBuffer = Buffer.from(await fileEntry.arrayBuffer());
       let parsedSheet;
       try {
-        parsedSheet = parseSpreadsheetBuffer(fileEntry.name, fileBuffer);
+        if (inputs?.release) parsedSheet = await pairedTable(fileBuffer, inputs);
+        else if (inputs) parsedSheet = merchantTable(fileBuffer, inputs.sheetName, inputs.mapping);
+        else parsedSheet = parseSpreadsheetBuffer(fileEntry.name, fileBuffer);
       } catch (error) {
         if (error instanceof UploadValidationError) throw error;
         throw new UploadValidationError("File laporan tidak dapat dibaca.");
       }
       if (inputs) {
-        validateMerchantReport(parsedSheet, inputs.market);
+        if (!inputs.release) validateMerchantReport(parsedSheet, inputs.market);
         storeContext = { ...storeContext, ytd_prior_revenue_idr: inputs.ytd_prior_revenue_idr,
           target_margin_bps: inputs.target_margin_bps,
           owner_name: "Belum diisi", address: "Belum diisi", fictional_npwp: "Belum diisi" };
@@ -595,7 +598,10 @@ export async function POST(request: Request) {
       fileName = fileEntry.name;
       if (key) {
         fingerprint = uploadFingerprint({
-          fileName, storeContext, evidenceImages, manual_photo: photo,
+          fileName, storeContext, evidenceImages,
+          ...(inputs?.release && "provenance" in parsedSheet ? { pair: parsedSheet.provenance } : {}),
+          ...(inputs?.mapping ? { mapping: inputs.mapping } : {}),
+          ...(inputs?.sheetName ? { sheet: inputs.sheetName } : {}),
           fileDigest: crypto.createHash("sha256").update(fileBuffer).digest("hex"),
         });
       }
@@ -633,6 +639,7 @@ export async function POST(request: Request) {
       storedContext = {
         ...storeContext,
         _ingest: {
+          ...("provenance" in parsedSheet ? { provenance: parsedSheet.provenance } : {}),
           headers: parsedSheet.headers,
           raw_rows: parsedSheet.rows,
           evidence_images: evidenceImages,

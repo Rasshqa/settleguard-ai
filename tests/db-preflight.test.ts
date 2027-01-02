@@ -53,7 +53,7 @@ it("blocks legacy uploads and accepts the migrated schema without changing synth
     const migrated = await snapshot();
     expect(migrated).toEqual(legacy.map(row => ({
       ...row, owner_hash: null, upload_key: null, upload_fingerprint: null,
-      upload_total_orders: null, audit_count: 0, audit_head: "GENESIS",
+      upload_total_orders: null, audit_count: 0, audit_head: "GENESIS", store_id: null,
     })));
     expect(preflight(schema)).toEqual({ code: 0, output: "[db:preflight] OK\n" });
     expect(await snapshot()).toEqual(migrated);

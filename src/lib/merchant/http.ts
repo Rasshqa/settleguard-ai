@@ -12,9 +12,9 @@ export class AccessError extends Error {
 export function origin() {
   const base = process.env.MERCHANT_ORIGIN;
   if (!base) throw new AccessError(503);
-  const url = new URL(base);
-  if (url.origin !== base || (url.protocol !== "https:" &&
-    (process.env.NODE_ENV === "production" || !["localhost", "127.0.0.1"].includes(url.hostname)))) {
+  const url = URL.parse(base);
+  if (!url || url.origin !== base || (url.protocol !== "https:" &&
+    (url.protocol !== "http:" || process.env.NODE_ENV === "production" || !["localhost", "127.0.0.1"].includes(url.hostname)))) {
     throw new AccessError(503);
   }
   return base;

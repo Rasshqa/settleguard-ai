@@ -19,7 +19,7 @@ export function sheetNames(bytes: Uint8Array) {
 }
 
 // Read only the selected sheet. Browser preview and server use the same rules.
-export function reportTable(bytes: Uint8Array, name?: string) {
+export function reportTable(bytes: Uint8Array, name?: string, minimum: number = CANONICAL_HEADERS.length) {
   if (name === undefined) {
     if (bytes.length > MAX_SPREADSHEET_BYTES) throw new SheetError("Maksimal 2 MB.");
     const csv = Papa.parse<string[]>(new TextDecoder("utf-8", { fatal: true }).decode(bytes), {
@@ -29,7 +29,7 @@ export function reportTable(bytes: Uint8Array, name?: string) {
     if (!head || csv.errors.length || data.some(row => row.length !== head.length)) {
       throw new SheetError("Periksa pemisah dan jumlah kolom CSV.");
     }
-    return table(head.map(h => h.trim()), data, 1);
+    return table(head.map(h => h.trim()), data, 1, minimum);
   }
   checkFile(bytes);
   const names = sheetNames(bytes);
@@ -57,24 +57,29 @@ export function reportTable(bytes: Uint8Array, name?: string) {
     throw new SheetError("Gunakan satu baris judul lengkap di 16 baris pertama. Maksimal dua isian per baris pengantar.");
   }
   if (range.e.r - header > MAX_UPLOAD_ROWS) throw new SheetError("Maksimal 200 transaksi.");
-  return table(headers, matrix.slice(header + 1), header + 1);
+  return table(headers, matrix.slice(header + 1), header + 1, minimum);
 }
 
-function table(headers: string[], data: unknown[][], headerRow: number) {
-  if (headers.length < CANONICAL_HEADERS.length || headers.length > 128 ||
+function table(headers: string[], data: unknown[][], headerRow: number, minimum: number) {
+  if (headers.length < minimum || headers.length > 128 ||
       headers.some(h => !h || h.length > 128) || new Set(headers.map(normalize)).size !== headers.length) {
-    throw new SheetError("Periksa judul kolom. Gunakan 16–128 nama unik, tanpa kolom kosong.");
+    throw new SheetError(`Periksa judul kolom. Gunakan ${minimum}–128 nama unik, tanpa kolom kosong.`);
   }
-  const rows = data.filter(row => row.some(v => v !== ""));
+  const positions: number[] = [];
+  const rows = data.filter((row, i) => {
+    if (!row.some(v => v !== "")) return false;
+    positions.push(headerRow + i + 1);
+    return true;
+  });
   if (!rows.length || rows.length > MAX_UPLOAD_ROWS || rows.some(row => row.slice(headers.length).some(v => v !== ""))) {
     throw new SheetError("Gunakan 1–200 transaksi tanpa data di luar kolom.");
   }
-  return { headers, rows, headerRow };
+  return { headers, rows, headerRow, positions };
 }
 
-export function mapTable(source: ReturnType<typeof reportTable>, mapping?: unknown) {
+export function mapTable(source: ReturnType<typeof reportTable>, mapping?: unknown, fields: readonly string[] = CANONICAL_HEADERS) {
   const { headers, headerRow } = source;
-  const fields = [...CANONICAL_HEADERS];
+
   const selected = mapping === undefined ? fields : mapping;
   if (!Array.isArray(selected) || selected.length !== fields.length ||
       new Set(selected).size !== fields.length || (mapping === undefined && headers.length !== fields.length) ||
@@ -90,7 +95,7 @@ export function mapTable(source: ReturnType<typeof reportTable>, mapping?: unkno
     }
     return Object.fromEntries(fields.map((key, i) => [key, row[indices[i]]]));
   });
-  return { headers: fields, rows, headerRow, columns: Object.fromEntries(fields.map((key, i) => [key, selected[i]])) };
+  return { headers: [...fields], rows, headerRow, columns: Object.fromEntries(fields.map((key, i) => [key, selected[i]])) };
 }
 
 export function detailSheet(bytes: Uint8Array, name: string) {

@@ -65,6 +65,7 @@ async function run() {
     for (const [role, ext, seed, market, gross, admin, cod, tax] of [
       ["Owner", "csv", "1", "shopee", 270000, 4800, 6001, 850],
       ["Accountant", "xlsx", "2", "tiktok_shop", 290000, 4550, 6002, 950],
+      ["Accountant", "csv", "3", "shopee", 310000, 6400, 6003, 1050],
       ["Owner", "csv", "7", "shopee", 390000, 9600, 6007, 1450],
     ]) {
       await Promise.all([page.waitForResponse(res => res.url().endsWith("/stores") && res.status() === 204), choose(role)]);
@@ -86,7 +87,7 @@ async function run() {
       await page.getByRole("combobox", { name: "Marketplace" }).selectOption(market);
       await page.getByLabel("Omzet sebelum laporan (Rp)").fill("499900000");
       await page.getByLabel("Target margin (%)").fill("15");
-      if (seed !== "7") {
+      if (seed !== "7" && seed !== "3") {
         const book = XLSX.read(file.buffer, { type: "buffer", raw: true });
         const tab = ext === "csv" ? "Sheet1" : "Detail";
         const matrix = XLSX.utils.sheet_to_json(book.Sheets[tab], { header: 1, defval: "" });
@@ -97,7 +98,37 @@ async function run() {
         book.Sheets[tab] = XLSX.utils.aoa_to_sheet(matrix);
         file.buffer = XLSX.write(book, { type: "buffer", bookType: ext });
       }
-      await page.getByLabel("File laporan").setInputFiles(file);
+      if (seed === "3") {
+        const matrix = file.buffer.toString().trim().split(/\r?\n/).map(row => row.split(","));
+        const orders = matrix.map(row => [...row.slice(0, 7), ...row.slice(10)]);
+        orders[0][1] = "Nomor Pesanan";
+        const release = delta => {
+          const book = XLSX.utils.book_new();
+          const rows = matrix.slice(1).reverse().map(row =>
+            [...row.slice(0, 3), row[5], ...row.slice(7, 10), "RELEASED"]);
+          rows[0][6] = String(Number(rows[0][6]) + delta);
+          XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["Total", 310000]]), "Summary");
+          XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["Settlement"], [
+            "platform", "Order Number", "sku", "Bruto Final", "Admin Fee", "ongkir", "net payout", "Settlement Status"
+          ], ...rows]), "Detail");
+          return { name: "release.xlsx", mimeType: file.mimeType, buffer: XLSX.write(book, { type: "buffer", bookType: "xlsx" }) };
+        };
+        await page.getByLabel(/Pesanan dan pencairan terpisah/).check();
+        await page.getByLabel("File pesanan").setInputFiles({ ...file, buffer: Buffer.from(orders.map(r => r.join(",")).join("\n")) });
+        await page.getByLabel(/Saya sudah memeriksa/).check();
+        for (const delta of [1, 0]) {
+          await page.getByLabel("File pencairan").setInputFiles(release(delta));
+          await page.getByLabel("Lembar detail transaksi").selectOption("Detail");
+          const panel = page.getByRole("group", { name: "2. Pencairan" });
+          await panel.getByLabel("Penjualan bruto").selectOption("Bruto Final");
+          await panel.getByLabel(/Saya sudah memeriksa/).check();
+          if (delta) {
+            await page.getByRole("button", { name: "Unggah dan periksa" }).click();
+            await page.getByText(/selisih Rp1\./).waitFor();
+            assert.equal(await count(), before);
+          }
+        }
+      } else await page.getByLabel("File laporan").setInputFiles(file);
       if (ext === "xlsx") {
         const sheet = page.getByRole("combobox", { name: "Lembar detail transaksi" });
         const submit = page.getByRole("button", { name: "Unggah dan periksa" });
@@ -110,7 +141,7 @@ async function run() {
         await page.getByText(/baris 4 .*3 transaksi .*000123456789012345672/).waitFor();
         assert.equal(await count(), before);
       }
-      if (seed !== "7") {
+      if (seed !== "7" && seed !== "3") {
         const grossField = page.getByRole("combobox", { name: "Penjualan bruto" });
         await grossField.waitFor();
         assert.equal(await page.getByRole("combobox", { name: "Biaya admin" }).inputValue(), "Admin Fee");
@@ -130,12 +161,18 @@ async function run() {
       const thread_id = new URL(page.url()).pathname.split("/").at(-1);
       await page.getByRole("button", { name: "Tinjau Langkah Berikutnya" }).waitFor();
       const state = await (await page.request.get(base + "/api/v1/audits/" + thread_id + "/state")).json();
-      if (seed !== "7") {
+      if (seed !== "7" && seed !== "3") {
         const source = await db.query("SELECT store_context->'_ingest'->'provenance' AS src FROM settlement_batches WHERE thread_id=$1", [thread_id]);
         const { src } = source.rows[0];
         assert.equal(src.sheet, ext === "csv" ? null : "Detail");
         assert.equal(src.header_row, ext === "csv" ? 1 : 4);
         assert.equal(src.columns.gross_amount_idr, "Nilai Dagang");
+      }
+      if (seed === "3") {
+        const { rows } = await db.query("SELECT store_context->'_ingest'->'provenance' AS src FROM settlement_batches WHERE thread_id=$1", [thread_id]);
+        assert.equal(rows[0].src.releases.columns.gross_amount_idr, "Bruto Final");
+        assert.equal(rows[0].src.releases.sheet, "Detail");
+        assert.deepEqual(rows[0].src.links.map(x => x.release), [5, 4, 3]);
       }
       assert.equal(state.batch.status, "WAITING_HITL");
       assert.equal(state.batch.store_name, role + run);

@@ -1,3 +1,4 @@
+import { guestSlotAvailable } from "@/lib/demo/capacity";
 import { activeJury, budget, juryOrigin } from "@/lib/demo/jury-session";
 import { redeem } from "@/lib/demo/jury";
 import { uploadSession, sessionCookie, browserCookies, merchantCookie, sessionHash, storeActor, storeScope } from "@/lib/session";
@@ -709,11 +710,12 @@ export async function POST(request: Request) {
     };
     let batchId: string;
     try {
-      await client.query("BEGIN");
+      await client.query(privateUpload ? "BEGIN" : "BEGIN ISOLATION LEVEL READ COMMITTED");
       const actor = privateUpload ? await storeActor(sessionHash(request), "prepare", client) : null;
       if (privateUpload && (!actor || (report && actor.store_id !== expectedStore))) throw new UploadValidationError("Akses toko ditolak.", 403);
       const owner = actor ? storeScope(actor.store_id) : jury ?? demo?.owner;
-      if (jury && !(await client.query("SELECT 1 FROM upload_sessions WHERE owner_hash=$1 AND expires_at>now() FOR SHARE", [jury])).rowCount)
+      const capacity = actor !== null || await guestSlotAvailable(client);
+      if (jury && !(await client.query("SELECT 1 FROM upload_sessions WHERE owner_hash=$1 AND expires_at>clock_timestamp() FOR SHARE", [jury])).rowCount)
         throw new UploadValidationError("Sesi demo berakhir.", 403);
       if (actor) {
         storeContext = { ...storeContext, store_name: actor.name };
@@ -721,7 +723,7 @@ export async function POST(request: Request) {
         // The shared store scope authorizes reads. Upload keys belong to the submitting member.
         if (key) key = uploadFingerprint({ user: actor.user_id, key });
       }
-      const batchResult = await client.query<{ id: string }>(
+      const batchResult = !capacity ? null : await client.query<{ id: string }>(
         `INSERT INTO settlement_batches (
           thread_id, preset_type, store_name, marketplace, file_name,
           store_context, total_orders, gross_revenue_idr, detected_leakage_idr, status, owner_hash,
@@ -746,7 +748,7 @@ export async function POST(request: Request) {
         ]
       );
 
-      if (!batchResult.rowCount) {
+      if (!batchResult?.rowCount) {
         // A separate statement sees the winning commit under READ COMMITTED.
         const prior = await client.query(
           `SELECT id AS batch_id, thread_id, preset_type, upload_total_orders AS total_orders,
@@ -755,6 +757,9 @@ export async function POST(request: Request) {
           [owner, key]
         );
         const original = prior.rows[0];
+        if (!capacity && !original) {
+          throw new UploadValidationError("Kapasitas audit demo sudah penuh. Hubungi penyelenggara untuk membuka audit baru.", 503);
+        }
         if (!original || original.upload_fingerprint !== fingerprint) {
           throw new UploadValidationError("Idempotency-Key sudah dipakai untuk unggahan lain.", 409);
         }

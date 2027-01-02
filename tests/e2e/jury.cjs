@@ -27,16 +27,20 @@ async function run() {
     page.setDefaultTimeout(30000);
     const button = name => page.getByRole("button", { name, exact: true });
     await page.route("**/*", route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
-    await page.goto(base);
-    await page.getByRole("link", {name:"Coba Demo",exact:true}).click();
-    await page.getByLabel("Contoh",{exact:true}).selectOption("return");
-    await page.getByLabel("Format",{exact:true}).selectOption("xlsx");
-    await button("Buat paket").click();
-    for (const label of ["pesanan","pencairan"]) {
-      const [file] = await Promise.all([page.waitForEvent("download"),page.getByText("Unduh " + label,{exact:true}).click()]);
-      await page.getByLabel("Unggah " + label).setInputFiles({name:file.suggestedFilename(),mimeType:"application/octet-stream",buffer:fs.readFileSync(await file.path())});
+    async function submitPair() {
+      await page.goto(base);
+      await page.getByRole("link", {name:"Coba Demo",exact:true}).click();
+      await page.getByLabel("Contoh",{exact:true}).selectOption("return");
+      await page.getByLabel("Format",{exact:true}).selectOption("xlsx");
+      await button("Buat paket").click();
+      for (const label of ["pesanan","pencairan"]) {
+        const [file] = await Promise.all([page.waitForEvent("download"),page.getByText("Unduh " + label,{exact:true}).click()]);
+        await page.getByLabel("Unggah " + label).setInputFiles({name:file.suggestedFilename(),mimeType:"application/octet-stream",buffer:fs.readFileSync(await file.path())});
+      }
+      const [upload] = await Promise.all([page.waitForResponse(r=>r.url().endsWith("/audits/upload")),button("Unggah dan periksa").click()]);
+      return upload;
     }
-    const [upload] = await Promise.all([page.waitForResponse(r=>r.url().endsWith("/audits/upload")),button("Unggah dan periksa").click()]);
+    const upload = await submitPair();
     assert.equal(upload.status(),201);
     await page.waitForURL("**/workspace/sg-jury-*");
     page.on("dialog", d=>d.accept());
@@ -65,6 +69,22 @@ async function run() {
     await page.getByRole("tab",{name:/Riwayat/}).click();
     const [verified] = await Promise.all([page.waitForResponse(r=>r.url().includes("/audit-logs/verify?")),button("Cek Keaslian Riwayat").click()]);
     assert.equal((await verified.json()).valid,true);
+    const client = new (require("pg").Client)({connectionString:db.href});
+    await client.connect();
+    try {
+      const count = async () => (await client.query("SELECT count(*) FROM settlement_batches WHERE store_id IS NULL")).rows[0].count;
+      const used = await count();
+      process.env.SG_GUEST_BATCH_LIMIT = used;
+      assert.equal((await submitPair()).status(),503);
+      await page.getByText(/Kapasitas audit demo sudah penuh/).waitFor();
+      await page.goto(base);
+      const [preset] = await Promise.all([page.waitForResponse(r=>r.url().endsWith("/audits/upload")),
+        button("Coba data contoh").first().click()]);
+      assert.equal(preset.status(),503);
+      await page.getByText(/Kapasitas audit demo sudah penuh/).first().waitFor();
+      assert.equal(await count(),used);
+      console.log("Full capacity blocked both entry points without another batch");
+    } finally { await client.end(); }
     assert.equal(external,0);
     console.log("Jury XLSX COMPLETED 10801, COD 6001, 3 documents, verified trail, zero external fetch");
   } finally {

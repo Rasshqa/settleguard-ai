@@ -56,3 +56,13 @@ Codex Cloud menghubungkan formulir toko pertama ke API toko yang sudah ada dan m
 ### #16 · Akses awal merchant dari #45
 
 Codex Cloud membantu alur masuk Google PKCE, pendaftaran email dengan kode sekali pakai dan pemeriksaan konfigurasi server. Uji HTTPS lokal tanpa akun seed memakai stub pengiriman email serta token Google bertanda tangan lokal. Typecheck, build dan 143 tes lulus. Belum ada uji pengiriman email atau OAuth live. Review manusia tetap diperlukan.
+
+### Integrasi laporan merchant, rekonsiliasi dan demo juri
+
+Codex Cloud menyiapkan resolusi lokal antara `merchant-report-ui` (85c37b1)
+dan `merchant-pair` (cba1377), memulihkan jalur foto dan entri log yang
+hilang, serta memeriksa kontrol Owner, isolasi sesi dan batas batch tamu.
+Resolusi 83ac584 diuji dengan PostgreSQL lokal, data sintetis, provider
+stub dan Chromium. Typecheck, build dan 167 tes lulus. Uji lintas sesi
+menggunakan harness QA lokal terpisah. Tidak ada pengujian data nyata.
+Review manusia atas otorisasi, retensi dan resolusi konflik masih diperlukan.

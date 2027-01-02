@@ -150,3 +150,18 @@ Browser mengirim tabel tempel sebagai file tempel.tsv dengan paste=1
 _ingest.provenance berasal dari klien dan tidak membuktikan keaslian
 dokumen. Tes merchant.cjs memeriksa CSV, XLSX, TSV terpetakan, TXT bertab
 dan pesanan tempel dengan XLSX pencairan, termasuk selisih +Rp1 tanpa batch.
+
+### Pemeriksaan integrasi demo dan laporan toko
+
+Gunakan database uji loopback terpisah dan build lokal. Untuk jalur juri,
+jalankan `node tests/e2e/jury.cjs` dengan Playwright, CHROMIUM_PATH, QA_CERT
+dan QA_KEY lokal. Pastikan pilihan Retur COD sudah aktif sebelum mengunduh
+paket XLSX. Nilai yang diharapkan Rp10.801 termasuk Rp6.001 retur COD.
+Periksa juga pesan kapasitas pada kedua pintu masuk demo.
+
+Uji regresi API dengan `npm test -- access jury capacity paired payout`.
+Saat kuota anonim penuh, unggahan toko oleh Owner dan Accountant tetap
+diizinkan sesuai hak akses. Viewer hanya membaca. Foto tidak valid harus
+ditolak juga ketika pasangan laporan menghasilkan pratinjau selisih.
+Pratinjau tersebut tidak membuat audit. Batas batch anonim tidak menghapus
+data atau checkpoint yang sudah ada.

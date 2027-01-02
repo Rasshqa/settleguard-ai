@@ -7,11 +7,15 @@ import { validateMerchantReport, type merchantInputs } from "./merchant-report";
 
 type Inputs = ReturnType<typeof merchantInputs>;
 
-function read(bytes: Uint8Array, label: string, fields: readonly string[], sheet: string | undefined, mapping: string) {
+function sourceLabel(source: Inputs["source"]) {
+  return source.input === "paste" ? "tempel" : source.format.toUpperCase();
+}
+
+function read(bytes: Uint8Array, label: string, fields: readonly string[], sheet: string | undefined, mapping: string, origin: Inputs["source"]) {
   try {
-    const source = reportTable(bytes, sheet, fields.length);
+    const source = reportTable(bytes, sheet, fields.length, origin.format);
     const mapped = mapTable(source, JSON.parse(mapping), fields);
-    const provenance = { sha256: createHash("sha256").update(bytes).digest("hex"),
+    const provenance = { ...origin, sha256: createHash("sha256").update(bytes).digest("hex"),
       sheet: sheet ?? null, header_row: source.headerRow, columns: mapped.columns };
     const seen = new Set<string>();
     const records = mapped.rows.map((row, i) => {
@@ -36,8 +40,8 @@ export async function pairedTable(bytes: Uint8Array, inputs: Inputs) {
   const release = inputs.release;
   if (!release || typeof inputs.mapping !== "string") throw new UploadValidationError("Lengkapi kedua laporan.");
   if (release.file.size > MAX_SPREADSHEET_BYTES) throw new UploadValidationError("Pencairan maksimal 2 MB.", 413);
-  const orders = read(bytes, "Pesanan", ORDER_FIELDS, inputs.sheetName, inputs.mapping);
-  const payments = read(new Uint8Array(await release.file.arrayBuffer()), "Pencairan", RELEASE_FIELDS, release.sheet, release.mapping);
+  const orders = read(bytes, "Pesanan", ORDER_FIELDS, inputs.sheetName, inputs.mapping, inputs.source);
+  const payments = read(new Uint8Array(await release.file.arrayBuffer()), "Pencairan", RELEASE_FIELDS, release.sheet, release.mapping, release.source);
   const remaining = new Map(payments.records.map(item => [item.key, item]));
   const links: { order: number; release: number }[] = [];
   const releasedGross: number[] = [];
@@ -76,7 +80,8 @@ export async function pairedTable(bytes: Uint8Array, inputs: Inputs) {
   });
   if (differences.length) return { reconciliation: {
     status: "NEEDS_VERIFICATION" as const, checked: rows.length, differences,
-    orderSheet: inputs.sheetName ?? null, releaseSheet: release.sheet ?? null,
+    orderSheet: inputs.sheetName ?? sourceLabel(inputs.source),
+    releaseSheet: release.sheet ?? sourceLabel(release.source),
   } };
   return result;
 }

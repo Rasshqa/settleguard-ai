@@ -1,3 +1,6 @@
+import { guestSlotAvailable } from "@/lib/demo/capacity";
+import { activeJury, budget, juryOrigin } from "@/lib/demo/jury-session";
+import { redeem } from "@/lib/demo/jury";
 import { uploadSession, sessionCookie, browserCookies, merchantCookie, sessionHash, storeActor, storeScope } from "@/lib/session";
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
@@ -253,7 +256,14 @@ export async function POST(request: Request) {
     const denied = () => NextResponse.json(
       { error: "Demo publik hanya menerima preset standar atau schema drift." }, { status: 403 }
     );
-    if (!local && !report && media !== "application/json") return denied();
+    let jury: string | null = null;
+    if (request.headers.has("x-jury")) {
+      if (privateUpload || !juryOrigin(request) || media !== "multipart/form-data" || key !== null) return denied();
+      jury = await activeJury(browserCookies(request).get(sessionCookie)?.value);
+      if (!jury) return denied();
+      if (!await budget("upload", jury)) return NextResponse.json({error:"Batas unggah demo tercapai."}, {status:429});
+    }
+    if (!jury && !local && !report && media !== "application/json") return denied();
 
     let fingerprint: string | null = null;
     let presetType: PresetType = "custom";
@@ -528,12 +538,13 @@ export async function POST(request: Request) {
         }
       }
     } else if (media === "multipart/form-data") {
-      const body = await boundedBody(request, MAX_TOTAL_REQUEST_BYTES - 1);
+      const body = await boundedBody(request, jury ? 65536 : MAX_TOTAL_REQUEST_BYTES - 1);
       if (!body) throw new UploadValidationError("Permintaan terlalu besar.", 413);
-      const formData = await body.formData().catch(() => null);
+      let formData = await body.formData().catch(() => null);
       if (!formData) throw new UploadValidationError("Formulir tidak dapat dibaca.");
-      if (!report && (formData.has("pair") || formData.has("release_file"))) return denied();
-      const inputs = report ? merchantInputs(formData) : null;
+      if (jury) formData = await redeem(jury, formData);
+      if (!jury && !report && (formData.has("pair") || formData.has("release_file"))) return denied();
+      const inputs = report || jury ? merchantInputs(formData) : null;
       const fileEntry = formData.get("file");
       if (!(fileEntry instanceof File)) {
         throw new UploadValidationError(
@@ -582,6 +593,7 @@ export async function POST(request: Request) {
         if (inputs?.release) {
           const pair = await pairedTable(fileBuffer, inputs);
           if ("reconciliation" in pair) {
+            if (jury) return NextResponse.json(pair, {headers: {"Cache-Control":"no-store"}});
             const actor = await storeActor(sessionHash(request), "prepare");
             if (!actor || actor.store_id !== expectedStore) return denied();
             const rate = await uploadRate(request);
@@ -589,7 +601,7 @@ export async function POST(request: Request) {
             return NextResponse.json(pair, { headers: { "Cache-Control": "private, no-store" } });
           }
           parsedSheet = pair;
-        } else if (inputs) parsedSheet = merchantTable(fileBuffer, inputs.sheetName, inputs.mapping);
+        } else if (inputs) parsedSheet = merchantTable(fileBuffer, inputs.sheetName, inputs.mapping, inputs.source);
         else parsedSheet = parseSpreadsheetBuffer(fileEntry.name, fileBuffer);
       } catch (error) {
         if (error instanceof UploadValidationError) throw error;
@@ -599,7 +611,7 @@ export async function POST(request: Request) {
         if (!inputs.release) validateMerchantReport(parsedSheet, inputs.market);
         storeContext = { ...storeContext, ytd_prior_revenue_idr: inputs.ytd_prior_revenue_idr,
           target_margin_bps: inputs.target_margin_bps,
-          owner_name: "Belum diisi", address: "Belum diisi", fictional_npwp: "Belum diisi" };
+          ...(jury ? {} : { owner_name: "Belum diisi", address: "Belum diisi", fictional_npwp: "Belum diisi" }) };
       }
 
       const evidenceImages: EvidenceImageRef[] = [];
@@ -630,6 +642,7 @@ export async function POST(request: Request) {
         fingerprint = uploadFingerprint({
           fileName, storeContext, evidenceImages,
           ...(inputs?.release && "provenance" in parsedSheet ? { pair: parsedSheet.provenance } : {}),
+          ...(inputs?.source.input === "paste" ? { paste: true } : {}),
           ...(inputs?.mapping ? { mapping: inputs.mapping } : {}),
           ...(inputs?.sheetName ? { sheet: inputs.sheetName } : {}),
           fileDigest: crypto.createHash("sha256").update(fileBuffer).digest("hex"),
@@ -686,8 +699,8 @@ export async function POST(request: Request) {
     const rate = await uploadRate(request);
     if (rate instanceof Response) return rate;
 
-    const demo = privateUpload ? null : await uploadSession(request);
-    const threadId = buildThreadId(presetType);
+    const demo = privateUpload || jury ? null : await uploadSession(request);
+    const threadId = jury ? "sg-jury-" + crypto.randomUUID() : buildThreadId(presetType);
     const pool = getPool();
     const client = await pool.connect();
 
@@ -697,17 +710,20 @@ export async function POST(request: Request) {
     };
     let batchId: string;
     try {
-      await client.query("BEGIN");
+      await client.query(privateUpload ? "BEGIN" : "BEGIN ISOLATION LEVEL READ COMMITTED");
       const actor = privateUpload ? await storeActor(sessionHash(request), "prepare", client) : null;
       if (privateUpload && (!actor || (report && actor.store_id !== expectedStore))) throw new UploadValidationError("Akses toko ditolak.", 403);
-      const owner = actor ? storeScope(actor.store_id) : demo?.owner;
+      const owner = actor ? storeScope(actor.store_id) : jury ?? demo?.owner;
+      const capacity = actor !== null || await guestSlotAvailable(client);
+      if (jury && !(await client.query("SELECT 1 FROM upload_sessions WHERE owner_hash=$1 AND expires_at>clock_timestamp() FOR SHARE", [jury])).rowCount)
+        throw new UploadValidationError("Sesi demo berakhir.", 403);
       if (actor) {
         storeContext = { ...storeContext, store_name: actor.name };
         storedContext = { ...storedContext, store_name: actor.name };
         // The shared store scope authorizes reads. Upload keys belong to the submitting member.
         if (key) key = uploadFingerprint({ user: actor.user_id, key });
       }
-      const batchResult = await client.query<{ id: string }>(
+      const batchResult = !capacity ? null : await client.query<{ id: string }>(
         `INSERT INTO settlement_batches (
           thread_id, preset_type, store_name, marketplace, file_name,
           store_context, total_orders, gross_revenue_idr, detected_leakage_idr, status, owner_hash,
@@ -732,7 +748,7 @@ export async function POST(request: Request) {
         ]
       );
 
-      if (!batchResult.rowCount) {
+      if (!batchResult?.rowCount) {
         // A separate statement sees the winning commit under READ COMMITTED.
         const prior = await client.query(
           `SELECT id AS batch_id, thread_id, preset_type, upload_total_orders AS total_orders,
@@ -741,6 +757,9 @@ export async function POST(request: Request) {
           [owner, key]
         );
         const original = prior.rows[0];
+        if (!capacity && !original) {
+          throw new UploadValidationError("Kapasitas audit demo sudah penuh. Hubungi penyelenggara untuk membuka audit baru.", 503);
+        }
         if (!original || original.upload_fingerprint !== fingerprint) {
           throw new UploadValidationError("Idempotency-Key sudah dipakai untuk unggahan lain.", 409);
         }

@@ -108,3 +108,27 @@ marketplace Indonesia.
 Tes Chromium membalik urutan pencairan XLSX untuk tiga pesanan CSV sintetis
 contoh 3. Selisih +Rp1 harus tampil tanpa batch. Pada contoh terpisah tanpa selisih, omzet
 Rp310.000, selisih admin Rp6.400 dan retur COD Rp6.003 harus sesuai.
+
+### TSV, TXT bertab dan tempel tabel
+
+Di toko aktif, pilih file atau centang **Tempel tabel** untuk setiap sumber
+secara terpisah. Salin sel beserta judul dari spreadsheet. Gunakan UTF-8
+(BOM awal opsional), baris judul pertama, pemisah tab dan tanda kutip ganda
+untuk sel berisi tab. Gandakan tanda kutip di dalam sel. Pertahankan ID
+sebagai teks, tanggal YYYY-MM-DD dan nominal Rupiah bulat. Jangan sertakan
+identitas pribadi. TXT bebas, PDF, MT940 dan ekspor asli marketplace
+Indonesia belum didukung atau diverifikasi.
+
+Pratinjau dan server memakai reportTable dengan delimiter tab tetap untuk
+.tsv dan .txt. MIME yang diterima untuk keduanya adalah text/plain,
+text/tab-separated-values, application/octet-stream atau kosong. Data
+biner dengan karakter kontrol, UTF-8 rusak, jumlah kolom tidak konsisten,
+judul ganda atau angka wajib kosong ditolak. Maksimal 200 transaksi dan
+2 MiB per sumber, seluruh multipart di bawah 4 MiB. Aturan pemetaan,
+pencocokan, peran, Origin dan toko aktif tetap berlaku.
+
+Browser mengirim tabel tempel sebagai file tempel.tsv dengan paste=1
+(atau release_paste=1 untuk pencairan). Penanda asal file/paste dalam
+_ingest.provenance berasal dari klien dan tidak membuktikan keaslian
+dokumen. Tes merchant.cjs memeriksa CSV, XLSX, TSV terpetakan, TXT bertab
+dan pesanan tempel dengan XLSX pencairan, termasuk selisih +Rp1 tanpa batch.

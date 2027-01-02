@@ -1,0 +1,3 @@
+reference,date,amount_idr,type,transfer
+PAY-A,2026-01-01,85000,RELEASED,SINGLE
+PAY-B,2026-01-02,100000,RELEASED,SINGLE

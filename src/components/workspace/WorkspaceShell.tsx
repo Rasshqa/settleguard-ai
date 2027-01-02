@@ -539,6 +539,7 @@ export function WorkspaceShell({
           </section>
 
           <HitlReviewDrawer
+            jury={batch.thread_id.startsWith("sg-jury-")}
             approvals={optimisticApprovals}
             storeContext={storeContext}
             batchStatus={effectiveBatchStatus}

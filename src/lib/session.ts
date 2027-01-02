@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { createHash, randomBytes } from "node:crypto";
 import { getPool } from "@/lib/db/pool";
 import { NextRequest } from "next/server";
@@ -28,4 +29,75 @@ export async function uploadSession(request: Request) {
   }
   const token = randomBytes(32).toString("hex");
   return { owner: ownerHash(token), token };
+}
+
+export const merchantCookie = process.env.NODE_ENV === "production" ? "__Host-sg-merchant" : "sg-merchant";
+export const merchantCookieOptions = {
+  httpOnly: true, secure: process.env.NODE_ENV === "production",
+  sameSite: "strict", path: "/", maxAge: 8 * 3600,
+} as const;
+
+export type StoreRole = "Owner" | "Accountant" | "Viewer";
+export type Permission = "read" | "prepare" | "approve";
+type CookieJar = { get(name: string): { value: string } | undefined };
+
+export function browserCookies(request: Request) {
+  return new NextRequest(request.url, { headers: request.headers }).cookies;
+}
+
+export function sessionHash(request: Request) {
+  return ownerHash(browserCookies(request).get(merchantCookie)?.value);
+}
+
+export async function merchantIdentity(hash: string | null) {
+  if (!hash || !process.env.MERCHANT_ORIGIN) return null;
+  const result = await getPool().query<{ id: string; email: string; store_id: string | null }>(
+    `SELECT u.id, u.email, s.store_id FROM merchant_sessions s
+     JOIN merchant_users u ON u.id=s.user_id
+     WHERE s.token_hash=$1 AND s.expires_at>now() AND u.verified_at IS NOT NULL`, [hash]
+  );
+  return result.rows[0] ?? null;
+}
+
+export interface StoreActor {
+  user_id: string;
+  store_id: string;
+  role: StoreRole;
+  name: string;
+}
+
+// A mutation holds both authorization rows until commit. Role, store changes
+// and session invalidation take effect on the next operation, including replay.
+export async function storeActor(hash: string | null, permission: Permission, client?: PoolClient) {
+  if (!hash || !process.env.MERCHANT_ORIGIN) return null;
+  const { rows } = await (client ?? getPool()).query<StoreActor>(
+    `SELECT s.user_id, m.store_id, m.role, st.name
+     FROM merchant_sessions s
+     JOIN merchant_users u ON u.id=s.user_id AND u.verified_at IS NOT NULL
+     JOIN store_memberships m ON m.store_id=s.store_id AND m.user_id=s.user_id
+     JOIN merchant_stores st ON st.id=m.store_id
+     WHERE s.token_hash=$1 AND s.expires_at>now()
+     ${client ? "FOR SHARE OF s,m" : ""}`, [hash]
+  );
+  const actor = rows[0];
+  if (!actor) return null;
+  if (permission === "approve" && actor.role !== "Owner") return null;
+  if (permission === "prepare" && !["Owner", "Accountant"].includes(actor.role)) return null;
+  return actor;
+}
+
+export function storeScope(id: string) {
+  return "store:" + id;
+}
+
+export async function cookieScope(jar: CookieJar, permission: Permission = "read") {
+  const merchant = jar.get(merchantCookie);
+  if (!merchant) return ownerHash(jar.get(sessionCookie)?.value);
+  const actor = await storeActor(ownerHash(merchant.value), permission);
+  return actor ? storeScope(actor.store_id) : null;
+}
+
+export async function requestScope(request: Request, permission: Permission = "read") {
+  if (request.headers.get("sec-fetch-site") === "cross-site") return null;
+  return cookieScope(browserCookies(request), permission);
 }

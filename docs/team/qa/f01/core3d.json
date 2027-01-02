@@ -1,0 +1,18 @@
+[
+ {
+  "reduced": false,
+  "canvasPresent": true,
+  "hashA": "b804662bde20",
+  "hashB": "624d2c9d481e",
+  "identical": false,
+  "bytes": 9279
+ },
+ {
+  "reduced": true,
+  "canvasPresent": true,
+  "hashA": "917a5f8b0344",
+  "hashB": "917a5f8b0344",
+  "identical": true,
+  "bytes": 9383
+ }
+]

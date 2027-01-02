@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import "./test-db";
 import { POST as initiateUpload } from "@/app/api/v1/audits/upload/session/route";
 import { randomUUID } from "node:crypto";
@@ -369,9 +370,11 @@ it("binds a real report to the active store and checks membership before parsing
   }));
   const sample = (await import("node:fs")).readFileSync("data/demo/demo-standard.csv", "utf8")
     .split(/\r?\n/).slice(0, 2).join("\n");
-  function send(cookie: string, text = sample, store = shop, source = origin, extra = false, prior: string | null = "0") {
+  function send(cookie: string, text = sample, store = shop, source = origin, extra = false, prior: string | null = "0", photos: File[] = [], order = "SHP-SG-2026-0001") {
     const body = new FormData();
     body.append("file", new File([text], "report.csv"));
+    for (const photo of photos) body.append("photo", photo);
+    if (photos.length) body.append("photo_order", order);
     if (prior !== null) body.append("ytd_prior_revenue_idr", prior);
     body.append("marketplace", "shopee");
     body.append("margin_percent", "20");
@@ -402,15 +405,35 @@ it("binds a real report to the active store and checks membership before parsing
   }
   expect((await grant("Viewer")).status).toBe(204);
   expect((await stores(req(member, { action: "select", store_id: shop }))).status).toBe(204);
+  const bytes = await sharp({ create: { width: 32, height: 24, channels: 3, background: "red" } }).withMetadata().png().toBuffer();
+  const photo = new File([new Uint8Array(bytes)], "private.png", { type: "image/png" });
+  const attach = (cookie: string, files: File[], store = shop, order?: string) =>
+    send(cookie, sample, store, origin, false, "0", files, order);
+  for (const cookie of ["", member]) expect((await attach(cookie, [photo])).status).toBe(403);
+  expect((await attach(actor, [photo], other)).status).toBe(403);
+  expect((await attach(actor, [photo], shop, "missing")).status).toBe(400);
+  expect((await attach(actor, [photo, photo])).status).toBe(400);
+  for (const bad of [new File([photo], "x.jpg", { type: "image/jpeg" }),
+    new File([photo.slice(0, 12)], "x.png", { type: "image/png" })]) {
+    expect((await attach(actor, [bad])).status).toBe(400);
+  }
+  expect((await attach(actor, [new File([new Uint8Array(1048577)], "large.png")])).status).toBe(413);
   expect((await send(member, "bad")).status).toBe(403);
   expect((await send(actor)).status).toBe(201);
   expect((await grant("Accountant")).status).toBe(204);
-  const response = await send(member);
+  const response = await attach(member, [photo]);
   expect(response.status).toBe(201);
   const { thread_id } = await response.json();
   const ctx = { params: Promise.resolve({ threadId: thread_id }) };
   expect(await (await stream(req(member), ctx)).text()).toContain("WAITING_HITL");
   const result = await (await state(req(actor), ctx)).json();
+  const { ingest } = (await db.query("SELECT store_context->'_ingest' AS ingest FROM settlement_batches WHERE thread_id=$1", [thread_id])).rows[0];
+  expect(ingest.evidence_images).toEqual([]);
+  expect(JSON.stringify(ingest)).not.toContain("private.png");
+  expect(JSON.stringify(result)).not.toContain("data:image");
+  const meta = await sharp(Buffer.from(ingest.manual_photo.url.split(",")[1], "base64")).metadata();
+  expect(meta.format).toBe("jpeg");
+  expect(meta.exif).toBeUndefined();
   expect(result.batch).toMatchObject({ total_orders: 1, gross_revenue_idr: 2000000, status: "WAITING_HITL" });
   expect(result.store_context).toMatchObject({ ytd_prior_revenue_idr: 0, target_margin_bps: 2000 });
   expect(result.transactions[0].order_id).toBe("SHP-SG-2026-0001");

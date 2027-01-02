@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 import { origin } from "@/lib/merchant/http";
 import { boundedBody } from "@/lib/upload/body";
+import { manualPhoto } from "@/lib/upload/manual-photo";
 import { merchantInputs, validateMerchantReport } from "@/lib/upload/merchant-report";
 import { allowsLocalImport } from "@/lib/upload/local-import";
 import { canonicalJson } from "@/lib/hitl/canonical";
@@ -567,6 +568,7 @@ export async function POST(request: Request) {
           owner_name: "Belum diisi", address: "Belum diisi", fictional_npwp: "Belum diisi" };
       }
 
+      const photo = inputs ? await manualPhoto(formData, parsedSheet.rows) : undefined;
       const evidenceImages: EvidenceImageRef[] = [];
       for (let idx = 0; idx < imageEntries.length; idx += 1) {
         const img = imageEntries[idx];
@@ -593,7 +595,7 @@ export async function POST(request: Request) {
       fileName = fileEntry.name;
       if (key) {
         fingerprint = uploadFingerprint({
-          fileName, storeContext, evidenceImages,
+          fileName, storeContext, evidenceImages, manual_photo: photo,
           fileDigest: crypto.createHash("sha256").update(fileBuffer).digest("hex"),
         });
       }
@@ -625,7 +627,7 @@ export async function POST(request: Request) {
         grossRevenueIdr = 0;
       }
 
-      evidenceImagesCount = evidenceImages.length;
+      evidenceImagesCount = evidenceImages.length + Number(Boolean(photo));
       canonicalReady = parsedSheet.is_canonical;
 
       storedContext = {
@@ -634,6 +636,7 @@ export async function POST(request: Request) {
           headers: parsedSheet.headers,
           raw_rows: parsedSheet.rows,
           evidence_images: evidenceImages,
+          manual_photo: photo,
           canonical_ready: parsedSheet.is_canonical,
         },
       };

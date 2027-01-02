@@ -48,3 +48,14 @@ Ekspektasi di bawah dihitung manual dari tiga pesanan tiap file. Pesanan pertama
 | 1 | 270000 | 4800 | 6001 | 10801 | 850 |
 | 2 | 290000 | 4550 | 6002 | 10552 | 950 |
 | 7 | 390000 | 9600 | 6007 | 15607 | 1450 |
+
+### Bukti merchant opsional
+
+`merchant.cjs` memasangkan PNG sintetis ke CONTOH-1-2, membuka lampiran dari
+workspace, dan membandingkan hasil dengan perhitungan contoh yang sama.
+Satu foto JPEG/PNG (maksimal 1 MiB, 16 MP) per laporan, batas multipart tetap
+di bawah 4 MiB. Anggota toko yang dapat membuka laporan dapat melihat foto.
+Tutupi data pribadi pada gambar sebelum memilihnya. Server menyimpan salinan
+JPEG hingga 1200 piksel pada sisi terpanjang tanpa metadata asal bersama
+laporan. Lampiran ini untuk pemeriksaan manual, tidak masuk antrean OCR dan
+tidak membuktikan kebenaran transaksi.

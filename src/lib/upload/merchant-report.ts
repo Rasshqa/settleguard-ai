@@ -39,6 +39,7 @@ export function validateMerchantReport(sheet: ParsedSpreadsheet, marketplace: st
 
 export function merchantInputs(form: FormData) {
   const keys = ["file", "marketplace", "ytd_prior_revenue_idr", "margin_percent"];
+  if (form.has("photo")) keys.push("photo", "photo_order");
   if (Array.from(form.keys()).length !== keys.length || keys.some(key => form.getAll(key).length !== 1)) {
     throw new UploadValidationError("Kirim satu laporan beserta marketplace, omzet sebelumnya dan target margin.");
   }

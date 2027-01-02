@@ -87,6 +87,12 @@ async function run() {
       await page.getByLabel("Omzet sebelum laporan (Rp)").fill("499900000");
       await page.getByLabel("Target margin (%)").fill("15");
       await page.getByLabel("File laporan").setInputFiles(file);
+      if (seed === "1") {
+        const buffer = await require("sharp")({ create: { width: 32, height: 24, channels: 3, background: "red" } }).png().toBuffer();
+        await page.getByLabel("Foto bukti").setInputFiles({ name: "synthetic.png", mimeType: "image/png", buffer });
+        await page.getByAltText("Pratinjau foto bukti").waitFor();
+        await page.getByLabel("ID pesanan pada foto").fill("CONTOH-1-2");
+      }
       if (process.env.QA_OUT) await page.screenshot({ path: process.env.QA_OUT + "/merchant-" + ext + ".png" });
       const uploaded = page.waitForResponse(res => res.url().endsWith("/audits/upload"));
       await page.getByRole("button", { name: "Unggah dan periksa" }).click();
@@ -97,6 +103,11 @@ async function run() {
       const thread_id = new URL(page.url()).pathname.split("/").at(-1);
       await page.getByRole("button", { name: "Tinjau Langkah Berikutnya" }).waitFor();
       const state = await (await page.request.get(base + "/api/v1/audits/" + thread_id + "/state")).json();
+      if (seed === "1") {
+        await page.getByText(/Bukti unggahan toko/).click();
+        await page.getByAltText("Bukti ongkir atau retur dari toko").waitFor();
+        assert.doesNotMatch(JSON.stringify(state), /data:image/);
+      }
       assert.equal(state.batch.status, "WAITING_HITL");
       assert.equal(state.batch.store_name, role + run);
       const summary = state.deterministic_summary;

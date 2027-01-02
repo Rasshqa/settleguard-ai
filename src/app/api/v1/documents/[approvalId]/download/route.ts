@@ -1,5 +1,5 @@
 import { digest } from "@/lib/hitl/proposal";
-import { requestOwner } from "@/lib/session";
+import { requestScope } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db/pool";
 import {
@@ -70,7 +70,7 @@ export async function GET(
        INNER JOIN settlement_batches b ON b.id = a.batch_id
        WHERE a.id = $1 AND b.owner_hash = $2
        LIMIT 1`,
-      [approvalId, requestOwner(_request)]
+      [approvalId, await requestScope(_request)]
     );
 
     if ((res.rowCount ?? 0) === 0) {

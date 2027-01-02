@@ -1,0 +1,406 @@
+[
+  {
+    "width": 1280,
+    "reduced": false,
+    "title": "SettleGuard AI | Cek Potongan & Pajak Toko Online",
+    "canvas": false,
+    "overflow": false,
+    "scrollWidth": 1280,
+    "htmlAnim": null,
+    "controls": [
+      "Buka menu navigasi",
+      "Coba data contoh",
+      "01\nPilih data",
+      "02\nCek selisih",
+      "03\nTinjau",
+      "Lihat animasi pemindaian 3D",
+      "Geser ke kartu sebelumnya",
+      "Geser ke kartu berikutnya",
+      "Ubah satu angka",
+      "Coba data contoh"
+    ],
+    "tabStops": [
+      {
+        "tag": "A",
+        "name": "Langsung ke konten utama",
+        "focusVisible": true,
+        "size": "212x44"
+      },
+      {
+        "tag": "A",
+        "name": "SettleGuard AI",
+        "focusVisible": true,
+        "size": "195x44"
+      },
+      {
+        "tag": "A",
+        "name": "Cara kerja",
+        "focusVisible": true,
+        "size": "67x44"
+      },
+      {
+        "tag": "A",
+        "name": "Fitur",
+        "focusVisible": true,
+        "size": "31x44"
+      },
+      {
+        "tag": "A",
+        "name": "Jejak audit",
+        "focusVisible": true,
+        "size": "71x44"
+      },
+      {
+        "tag": "A",
+        "name": "FAQ",
+        "focusVisible": true,
+        "size": "29x44"
+      },
+      {
+        "tag": "A",
+        "name": "Buka ruang kerja",
+        "focusVisible": true,
+        "size": "180x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "Coba data contoh",
+        "focusVisible": true,
+        "size": "235x54"
+      },
+      {
+        "tag": "A",
+        "name": "Cara kerja",
+        "focusVisible": true,
+        "size": "104x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "01\nPilih data",
+        "focusVisible": true,
+        "size": "95x44"
+      }
+    ],
+    "focusAllVisible": true,
+    "failed": [],
+    "pageErrors": []
+  },
+  {
+    "width": 1280,
+    "reduced": true,
+    "title": "SettleGuard AI | Cek Potongan & Pajak Toko Online",
+    "canvas": false,
+    "overflow": false,
+    "scrollWidth": 1280,
+    "htmlAnim": null,
+    "controls": [
+      "Buka menu navigasi",
+      "Coba data contoh",
+      "01\nPilih data",
+      "02\nCek selisih",
+      "03\nTinjau",
+      "Lihat ilustrasi pemindaian",
+      "Geser ke kartu sebelumnya",
+      "Geser ke kartu berikutnya",
+      "Ubah satu angka",
+      "Coba data contoh"
+    ],
+    "tabStops": [
+      {
+        "tag": "A",
+        "name": "Langsung ke konten utama",
+        "focusVisible": true,
+        "size": "212x44"
+      },
+      {
+        "tag": "A",
+        "name": "SettleGuard AI",
+        "focusVisible": true,
+        "size": "195x44"
+      },
+      {
+        "tag": "A",
+        "name": "Cara kerja",
+        "focusVisible": true,
+        "size": "67x44"
+      },
+      {
+        "tag": "A",
+        "name": "Fitur",
+        "focusVisible": true,
+        "size": "31x44"
+      },
+      {
+        "tag": "A",
+        "name": "Jejak audit",
+        "focusVisible": true,
+        "size": "71x44"
+      },
+      {
+        "tag": "A",
+        "name": "FAQ",
+        "focusVisible": true,
+        "size": "29x44"
+      },
+      {
+        "tag": "A",
+        "name": "Buka ruang kerja",
+        "focusVisible": true,
+        "size": "180x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "Coba data contoh",
+        "focusVisible": true,
+        "size": "235x54"
+      },
+      {
+        "tag": "A",
+        "name": "Cara kerja",
+        "focusVisible": true,
+        "size": "104x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "01\nPilih data",
+        "focusVisible": true,
+        "size": "95x44"
+      }
+    ],
+    "focusAllVisible": true,
+    "failed": [],
+    "pageErrors": []
+  },
+  {
+    "width": 390,
+    "reduced": false,
+    "title": "SettleGuard AI | Cek Potongan & Pajak Toko Online",
+    "canvas": false,
+    "overflow": false,
+    "scrollWidth": 390,
+    "htmlAnim": null,
+    "controls": [
+      "Buka menu navigasi",
+      "Coba data contoh",
+      "01\nPilih data",
+      "02\nCek selisih",
+      "03\nTinjau",
+      "Lihat animasi pemindaian 3D",
+      "Geser ke kartu sebelumnya",
+      "Geser ke kartu berikutnya",
+      "Ubah satu angka",
+      "Coba data contoh"
+    ],
+    "tabStops": [
+      {
+        "tag": "A",
+        "name": "Langsung ke konten utama",
+        "focusVisible": true,
+        "size": "212x44"
+      },
+      {
+        "tag": "A",
+        "name": "SettleGuard AI",
+        "focusVisible": true,
+        "size": "163x44"
+      },
+      {
+        "tag": "A",
+        "name": "Demo",
+        "focusVisible": true,
+        "size": "109x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "Buka menu navigasi",
+        "focusVisible": true,
+        "size": "44x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "Coba data contoh",
+        "focusVisible": true,
+        "size": "201x54"
+      },
+      {
+        "tag": "A",
+        "name": "Cara kerja",
+        "focusVisible": true,
+        "size": "94x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "01\nPilih data",
+        "focusVisible": true,
+        "size": "95x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "02\nCek selisih",
+        "focusVisible": true,
+        "size": "104x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "03\nTinjau",
+        "focusVisible": true,
+        "size": "76x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "Lihat animasi pemindaian 3D",
+        "focusVisible": true,
+        "size": "218x44"
+      }
+    ],
+    "focusAllVisible": true,
+    "failed": [],
+    "pageErrors": []
+  },
+  {
+    "width": 390,
+    "reduced": true,
+    "title": "SettleGuard AI | Cek Potongan & Pajak Toko Online",
+    "canvas": false,
+    "overflow": false,
+    "scrollWidth": 390,
+    "htmlAnim": null,
+    "controls": [
+      "Buka menu navigasi",
+      "Coba data contoh",
+      "01\nPilih data",
+      "02\nCek selisih",
+      "03\nTinjau",
+      "Lihat ilustrasi pemindaian",
+      "Geser ke kartu sebelumnya",
+      "Geser ke kartu berikutnya",
+      "Ubah satu angka",
+      "Coba data contoh"
+    ],
+    "tabStops": [
+      {
+        "tag": "A",
+        "name": "Langsung ke konten utama",
+        "focusVisible": true,
+        "size": "212x44"
+      },
+      {
+        "tag": "A",
+        "name": "SettleGuard AI",
+        "focusVisible": true,
+        "size": "163x44"
+      },
+      {
+        "tag": "A",
+        "name": "Demo",
+        "focusVisible": true,
+        "size": "109x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "Buka menu navigasi",
+        "focusVisible": true,
+        "size": "44x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "Coba data contoh",
+        "focusVisible": true,
+        "size": "201x54"
+      },
+      {
+        "tag": "A",
+        "name": "Cara kerja",
+        "focusVisible": true,
+        "size": "94x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "01\nPilih data",
+        "focusVisible": true,
+        "size": "95x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "02\nCek selisih",
+        "focusVisible": true,
+        "size": "104x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "03\nTinjau",
+        "focusVisible": true,
+        "size": "76x44"
+      },
+      {
+        "tag": "BUTTON",
+        "name": "Lihat ilustrasi pemindaian",
+        "focusVisible": true,
+        "size": "197x44"
+      }
+    ],
+    "focusAllVisible": true,
+    "failed": [],
+    "pageErrors": []
+  },
+  {
+    "kind": "workspace",
+    "width": 1280,
+    "preset": "standard",
+    "reduced": false,
+    "launch": 201,
+    "threadId": "sg-standard-1798809067394-23f5c124",
+    "canvas": true,
+    "overflow": false,
+    "afterToggle": {
+      "canvas": false,
+      "ls": "1"
+    },
+    "failed": []
+  },
+  {
+    "kind": "workspace",
+    "width": 1280,
+    "preset": "standard",
+    "reduced": true,
+    "launch": 201,
+    "threadId": "sg-standard-1798809071346-80055646",
+    "canvas": true,
+    "overflow": false,
+    "afterToggle": {
+      "canvas": false,
+      "ls": "1"
+    },
+    "failed": []
+  },
+  {
+    "kind": "workspace",
+    "width": 390,
+    "preset": "standard",
+    "reduced": false,
+    "launch": 201,
+    "threadId": "sg-standard-1798809075104-d84f8619",
+    "canvas": true,
+    "overflow": false,
+    "afterToggle": {
+      "canvas": false,
+      "ls": "1"
+    },
+    "failed": []
+  },
+  {
+    "kind": "workspace",
+    "width": 1280,
+    "preset": "schema_drift",
+    "reduced": false,
+    "launch": 201,
+    "threadId": "sg-schema_drift-1798809078700-a128826c",
+    "canvas": true,
+    "overflow": false,
+    "afterToggle": {
+      "canvas": false,
+      "ls": "1"
+    },
+    "failed": []
+  }
+]

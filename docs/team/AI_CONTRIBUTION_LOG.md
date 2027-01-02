@@ -10,6 +10,7 @@ Astra membatasi informasi prompt dan memeriksa kesesuaian resi Vision. Dua regre
 
 | Issue | Manusia penanggung jawab | Bantuan AI | Bukti | Review manusia |
 |---|---|---|---|---|
+| #4 | Fagian | Hermes Agent menjalankan pengujian Playwright headless dua ukuran, pengumpulan metrik DOM/A11y, verifikasi 2D Lite & keyboard, dan penyusunan laporan baseline F01 (termasuk revisi review: matriks reduced-motion 1280 px, provenance bukti, dan run ulang di `2808c29`). | [Laporan Baseline QA](qa/F01-BASELINE-REPORT.md) · [Artefak run](qa/f01/README.md) | Menunggu review ulang |
 | #26 | Rashqa | Astra memperbarui dependensi, menguji checkpoint lintas versi dan memeriksa hasil audit | [Bukti dan batasan](DEPENDENCIES.md) | Belum tercatat |
 | #13 | Rashqa | Atas arahan Rashqa untuk melanjutkan lintas peran, Astra memperbarui paket SheetJS, memeriksa aturan dan menjalankan QA browser untuk kandidat freeze. Lihat [hasil, kegagalan awal dan batas pengujian](FREEZE.md). Bukti tersebut mendukung #7 dan #12. Tidak ada klaim bahwa Arsa atau Fagian telah memeriksa atau menyetujui hasil ini. Review manusia masih menunggu. | [Pra-freeze](FREEZE.md) | Belum tercatat |
 | #13 | Rashqa | Rashqa meminta pemeriksaan baca-saja setelah insiden upload. Codex menyusun kontrak skema, CLI, langkah Verify, tes regresi dan panduan operator. | [Uji lokal](DB_PREFLIGHT.md#reproduksi-lokal) dengan 17 batch sintetis. Preflight keluar 1 pada skema lama dan 0 setelah migrasi. | Cakupan pemeriksaan dan keputusan rilis menunggu tinjauan manusia. |
@@ -32,3 +33,9 @@ Codex membantu mendesain beranda, navigasi, laporan contoh, status perhitungan d
 ## #9 · Rashqa
 
 Astra menambahkan kontrak SSE, pembatasan payload, reconnect console dan tes event dengan PostgreSQL lokal. Tes gagal saat ID proses belum ada, lalu 96/96 tes lulus setelah perubahan. Review manusia belum tercatat.
+
+## #16 · Rashqa
+
+Codex membantu menyusun ADR 0006, migrasi, API identitas dan keanggotaan, pemeriksaan akses di server dan tes regresi. Tes persiapan upload menemukan cookie demo ikut terbit untuk merchant. Setelah perbaikan, 7/7 tes akses dan 131/131 tes repo lulus dengan PostgreSQL lokal. Uji HTTP build lokal mencakup verifikasi, login, pembuatan toko, upload dan penolakan cookie lama setelah logout. Email dan Google memakai stub. Arsa menyetujui revisi awal pada [PR #36](https://github.com/Rasshqa/settleguard-ai/pull/36).
+
+Rashqa meminta sinkronisasi #16 setelah #39. Codex menggabungkan main ke kandidat PR di worktree terisolasi dan memeriksa hasil integrasi upload. Sebanyak 25/25 tes terarah dan 132/132 tes repo lulus. Uji lokal tambahan mencakup 56 pemeriksaan HTTP dengan dua toko sintetis, tiga peran dan email simulasi. Chromium membuka demo dari beranda 390 px serta pilihan variasi kolom 1280 px sampai keputusan pertama, muat ulang dan unduhan PDF. Penjelasan Rashqa dan pemeriksaan manusia atas hasil integrasi masih menunggu.

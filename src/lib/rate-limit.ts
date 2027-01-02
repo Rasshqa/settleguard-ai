@@ -52,9 +52,11 @@ export interface RateLimitResult {
 
 export async function checkAndConsumeRateLimit(
   request: Request,
-  limit: number = RATE_LIMIT_MAX_PER_HOUR
+  limit: number = RATE_LIMIT_MAX_PER_HOUR,
+  bucket: "demo" | "merchant" = "demo"
 ): Promise<RateLimitResult> {
-  const ipHash = hashClientIp(extractClientIp(request));
+  const ip = extractClientIp(request);
+  const ipHash = hashClientIp(bucket === "demo" ? ip : "merchant:" + ip);
   const windowStart = getHourlyWindowStart();
   const pool = getPool();
 

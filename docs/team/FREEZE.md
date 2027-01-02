@@ -27,6 +27,7 @@ Branch #13 memakai #27 sebagai dasar. Untuk uji gabungan, terapkan perubahan apl
 
 ## Kriteria rilis
 
+- Jalankan [preflight skema](DB_PREFLIGHT.md) pada database yang akan dipakai kandidat. Tahan pergantian versi jika hasilnya gagal. CI memeriksa PostgreSQL sementara milik workflow.
 - Perbarui spreadsheet runtime dengan paket resmi dan buktikan instalasi bersih. Hasil [audit](DEPENDENCIES.md) tidak menyisakan high atau critical yang diketahui pada kandidat. Tes memeriksa versi SheetJS dan pembacaan workbook. Batas sumber daya importer #14 tetap terpisah.
 - Tinjau [register aturan](../rules/REVIEW.md) dan bukti kontrak toko di luar demo. Jangan menjanjikan hak pengembalian atau nominal pajak final. Simulasi harus dijelaskan sebagai simulasi.
 - Gunakan [prosedur browser](../../tests/e2e/README.md) untuk validasi lintas sesi, keputusan serta unduhan pada integrasi final. Uji perangkat fisik, provider live dan pemulihan checkpoint representatif di staging belum dilakukan.

@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:migrate": "tsx scripts/db-migrate.ts",
+    "db:preflight": "tsx scripts/db-preflight.ts",
     "generate:evidence": "tsx scripts/generate-demo-evidence.ts"
   },
   "dependencies": {
